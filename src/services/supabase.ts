@@ -238,16 +238,8 @@ export class SupabaseService {
     console.log('🔍 Buscando sessões para aluno:', studentId);
     
     try {
-      // Primeiro, vamos ver todas as sessões na tabela
-      const { data: allSessions, error: allError } = await supabase
-        .from('quiz_sessions')
-        .select('*');
-      
-      console.log('📋 Todas as sessões na tabela:', allSessions?.length || 0);
-      if (allSessions && allSessions.length > 0) {
-        console.log('📋 Primeira sessão:', allSessions[0]);
-        console.log('📋 Student IDs encontrados:', allSessions.map(s => s.student_id));
-      }
+      // REMOVIDO: Consulta perigosa que buscava todas as sessões
+      // Isso causava vazamento de dados entre usuários
       
       // Buscar por ID atual
       let { data, error } = await supabase
@@ -280,20 +272,8 @@ export class SupabaseService {
         }
       }
 
-      // Se ainda não encontrou, buscar todas as sessões (fallback temporário)
-      if (!data || data.length === 0) {
-        console.log('🔄 Fallback: buscando todas as sessões...');
-        const { data: allData, error: allError } = await supabase
-          .from('quiz_sessions')
-          .select('*')
-          .order('created_at', { ascending: false });
-        
-        if (!allError && allData) {
-          console.log('✅ Usando fallback - todas as sessões:', allData.length);
-          data = allData;
-          error = allError;
-        }
-      }
+      // REMOVIDO: Fallback perigoso que causava vazamento de dados
+      // Não buscar todas as sessões - isso é um vazamento de dados!
 
       // Log final para debug
       console.log('🔍 Resultado final da busca:');
