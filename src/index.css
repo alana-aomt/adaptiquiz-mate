@@ -1,0 +1,200 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Text wrapping utilities for quiz options */
+@layer utilities {
+  .text-wrap-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    hyphens: auto;
+    white-space: normal;
+  }
+  
+  .quiz-option-text {
+    @apply break-words hyphens-auto leading-relaxed min-w-0 whitespace-normal;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    hyphens: auto;
+  }
+}
+
+/* Adaptive Quiz Design System - Modern gamified interface */
+
+@layer base {
+  :root {
+    --background: 240 10% 98%;
+    --foreground: 240 10% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 10%;
+
+    --primary: 250 100% 65%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 10% 10%;
+
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 5% 45%;
+
+    --accent: 250 100% 65%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 6% 90%;
+    --input: 240 6% 96%;
+    --ring: 250 100% 65%;
+
+    --radius: 1rem;
+
+    /* Quiz States - AdaptiQuiz Mate Specific */
+    --quiz-active: 142 76% 36%;
+    --quiz-active-foreground: 0 0% 100%;
+    --quiz-completed: 217 91% 60%;
+    --quiz-completed-foreground: 0 0% 100%;
+    --quiz-pending: 43 96% 56%;
+    --quiz-pending-foreground: 240 10% 10%;
+
+    /* Difficulty Levels */
+    --difficulty-easy: 142 71% 45%;
+    --difficulty-easy-foreground: 0 0% 100%;
+    --difficulty-medium: 43 96% 56%;
+    --difficulty-medium-foreground: 240 10% 10%;
+    --difficulty-hard: 0 84% 60%;
+    --difficulty-hard-foreground: 0 0% 100%;
+
+    /* Functional Colors */
+    --analytics: 258 90% 66%;
+    --analytics-foreground: 0 0% 100%;
+    --student-progress: 188 95% 68%;
+    --student-progress-foreground: 240 10% 10%;
+    --teacher-dashboard: 160 84% 39%;
+    --teacher-dashboard-foreground: 0 0% 100%;
+    --gamification: 328 86% 70%;
+    --gamification-foreground: 0 0% 100%;
+
+    /* Enhanced Gradients */
+    --quiz-gradient-progress: linear-gradient(135deg, hsl(142 76% 36%) 0%, hsl(188 95% 68%) 100%);
+    --quiz-gradient-analytics: linear-gradient(135deg, hsl(258 90% 66%) 0%, hsl(217 91% 60%) 100%);
+    --quiz-gradient-gamification: linear-gradient(135deg, hsl(328 86% 70%) 0%, hsl(43 96% 56%) 100%);
+    --quiz-gradient-success: linear-gradient(135deg, hsl(142 76% 36%) 0%, hsl(160 70% 50%) 100%);
+    --quiz-gradient-warning: linear-gradient(135deg, hsl(43 96% 56%) 0%, hsl(35 100% 60%) 100%);
+    --quiz-gradient-danger: linear-gradient(135deg, hsl(0 84% 60%) 0%, hsl(15 84% 60%) 100%);
+    
+    /* Primary gradient for login page - exact specifications */
+    --gradient-primary: linear-gradient(135deg, hsl(250, 100%, 65%) 0%, hsl(280, 100%, 70%) 100%);
+
+    /* Legacy support */
+    --easy: var(--difficulty-easy);
+    --easy-foreground: var(--difficulty-easy-foreground);
+    --medium: var(--difficulty-medium);
+    --medium-foreground: var(--difficulty-medium-foreground);
+    --hard: var(--difficulty-hard);
+    --hard-foreground: var(--difficulty-hard-foreground);
+    
+    /* Animation variables */
+    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    --shadow-elegant: 0 10px 30px -10px hsl(250 100% 65% / 0.3);
+    --shadow-card: 0 4px 20px -4px hsl(240 10% 10% / 0.1);
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 217.2 91.2% 59.8%;
+  }
+
+  .dark {
+    --background: 240 10% 8%;
+    --foreground: 0 0% 98%;
+
+    --card: 240 10% 10%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 240 10% 10%;
+    --popover-foreground: 0 0% 98%;
+
+    --primary: 250 100% 65%;
+    --primary-foreground: 240 10% 8%;
+
+    --secondary: 240 8% 15%;
+    --secondary-foreground: 0 0% 98%;
+
+    --muted: 240 8% 15%;
+    --muted-foreground: 240 5% 60%;
+
+    --accent: 240 8% 15%;
+    --accent-foreground: 0 0% 98%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 240 8% 15%;
+    --input: 240 8% 15%;
+    --ring: 250 100% 65%;
+
+    --sidebar-background: 240 5.9% 10%;
+    --sidebar-foreground: 240 4.8% 95.9%;
+    --sidebar-primary: 224.3 76.3% 48%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 240 3.7% 15.9%;
+    --sidebar-accent-foreground: 240 4.8% 95.9%;
+    --sidebar-border: 240 3.7% 15.9%;
+    --sidebar-ring: 217.2 91.2% 59.8%;
+
+    /* Dark mode adjustments for quiz colors */
+    --quiz-active: 142 70% 40%;
+    --quiz-completed: 217 85% 65%;
+    --quiz-pending: 43 90% 60%;
+
+    --difficulty-easy: 142 65% 50%;
+    --difficulty-medium: 43 90% 60%;
+    --difficulty-hard: 0 80% 65%;
+
+    --analytics: 258 85% 70%;
+    --student-progress: 188 90% 72%;
+    --teacher-dashboard: 160 80% 45%;
+    --gamification: 328 80% 75%;
+
+    /* Legacy support */
+    --easy: var(--difficulty-easy);
+    --medium: var(--difficulty-medium);
+    --hard: var(--difficulty-hard);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@layer utilities {
+  .overflow-wrap-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  
+  /* Gradient utilities */
+  .bg-gradient-primary {
+    background: var(--gradient-primary);
+  }
+  
+  .bg-gradient-secondary {
+    background: linear-gradient(135deg, hsl(250 100% 85%) 0%, hsl(250 100% 70%) 100%);
+  }
+}

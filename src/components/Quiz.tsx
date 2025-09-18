@@ -1,0 +1,751 @@
+import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { CheckCircle2, XCircle, Brain, Clock, TrendingUp, TrendingDown, AlertCircle } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { createOpenAIService } from "@/services/openai";
+import { SupabaseService } from "@/services/supabase";
+
+interface Question {
+  id: number;
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  difficulty: 'easy' | 'medium' | 'hard';
+  explanation?: string;
+}
+
+interface QuizProps {
+  topic: string;
+  questionCount: number;
+  initialDifficulty: string;
+  studentName: string;
+  studentId: string;
+  onComplete: (results: QuizResults) => void;
+  isPreConfigured?: boolean;
+  quizId?: number;
+  classId?: number;
+}
+
+interface QuizResults {
+  score: number;
+  totalQuestions: number;
+  proficiencyLevel: string;
+  correctAnswers: number;
+  averageDifficulty: number;
+  detailedResults: Array<{
+    question: string;
+    correct: boolean;
+    difficulty: string;
+    timeSpent: number;
+  }>;
+}
+
+export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, studentId, onComplete, isPreConfigured = false, quizId, classId }: QuizProps) => {
+  const [currentQuestion, setCurrentQuestion] = useState(0);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [showResult, setShowResult] = useState(false);
+  const [answers, setAnswers] = useState<Array<{
+    questionId: number;
+    selectedAnswer: number;
+    correct: boolean;
+    difficulty: string;
+    timeSpent: number;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [currentDifficulty, setCurrentDifficulty] = useState<'easy' | 'medium' | 'hard'>(initialDifficulty as any);
+  const [questionStartTime, setQuestionStartTime] = useState(Date.now());
+  const [sessionStartTime] = useState(new Date().toISOString());
+  const [nextQuestionId, setNextQuestionId] = useState(1);
+  const [openAIService] = useState(() => {
+    const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
+    console.log('🔑 Verificando chave API OpenAI:', !!apiKey);
+    if (!apiKey) {
+      throw new Error('VITE_OPENAI_API_KEY não encontrada no arquivo .env');
+    }
+    const service = createOpenAIService(apiKey);
+    console.log('✅ Serviço OpenAI criado:', !!service);
+    return service;
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [canContinue, setCanContinue] = useState(false);
+  const { toast } = useToast();
+
+  useEffect(() => {
+    console.log('🔄 useEffect executado:', { isPreConfigured, topic, questionCount });
+    if (isPreConfigured) {
+      console.log('📚 Carregando questões pré-configuradas...');
+      loadPreConfiguredQuestions();
+    } else {
+      console.log('🤖 Gerando questões iniciais via OpenAI...');
+      generateInitialQuestions();
+    }
+  }, [isPreConfigured]);
+
+  const loadPreConfiguredQuestions = async () => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      // Importar SupabaseService
+      const { SupabaseService } = await import('@/services/supabase');
+      
+      // Buscar questões do banco de dados para o tópico
+      const { data, error } = await SupabaseService.getQuestionBank({
+        topic: topic,
+        difficulty: undefined,
+        search: undefined,
+        page: 1,
+        limit: questionCount
+      });
+      
+      if (error) {
+        throw new Error(error.message || 'Erro ao carregar questões do banco de dados');
+      }
+      
+      if (!data?.questions || data.questions.length === 0) {
+        console.log('📝 Nenhuma questão encontrada no banco. Gerando novas questões via OpenAI...');
+        
+        try {
+          // Se não há questões no banco, gerar via OpenAI
+          const generatedQuestions = await openAIService.generateQuestions(
+            topic, 
+            questionCount,
+            initialDifficulty as any
+          );
+          
+          console.log('✅ Questões geradas via OpenAI:', generatedQuestions.length);
+          
+          // Salvar as questões geradas no banco de dados
+          const { SupabaseService } = await import('@/services/supabase');
+          const questionsToSave = generatedQuestions.map(q => ({
+            topic: topic,
+            question: q.question,
+            options: q.options,
+            correct_answer: q.correctAnswer, // Corrigir: OpenAI retorna correctAnswer (camelCase)
+            difficulty: q.difficulty,
+            explanation: q.explanation || ''
+          }));
+          
+          console.log('📋 Dados para salvar:', questionsToSave);
+          console.log('🔍 Primeira questão detalhada:', {
+            topic: questionsToSave[0]?.topic,
+            question: questionsToSave[0]?.question,
+            options: questionsToSave[0]?.options,
+            correct_answer: questionsToSave[0]?.correct_answer,
+            difficulty: questionsToSave[0]?.difficulty,
+            explanation: questionsToSave[0]?.explanation
+          });
+          
+          const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
+          
+          if (saveError) {
+            console.warn('Erro ao salvar questões no banco:', saveError);
+          } else {
+            console.log('✅ Questões salvas no banco de dados:', savedQuestions?.length);
+          }
+          
+          // Usar as questões geradas
+          const questionsWithIds = generatedQuestions.map((q, index) => ({
+            ...q,
+            id: nextQuestionId + index
+          }));
+          
+          setQuestions(questionsWithIds);
+          setNextQuestionId(nextQuestionId + generatedQuestions.length);
+          setQuestionStartTime(Date.now());
+          
+          toast({
+            title: "Questões geradas com sucesso!",
+            description: `${generatedQuestions.length} questões sobre ${topic} foram geradas e salvas no banco de dados.`
+          });
+          
+          setLoading(false);
+          return;
+          
+        } catch (openAIError) {
+          console.error('❌ Erro ao gerar questões via OpenAI:', openAIError);
+          
+          // Se falhar na geração, mostrar erro específico
+          setError(`Erro ao gerar questões: ${openAIError.message}`);
+          
+          toast({
+            title: "Erro ao gerar questões",
+            description: `Não foi possível gerar questões via OpenAI: ${openAIError.message}`,
+            variant: "destructive"
+          });
+          
+          setLoading(false);
+          return;
+        }
+      }
+      
+      // Selecionar aleatoriamente o número de questões solicitado
+      const availableQuestions = data.questions;
+      const selectedQuestions = availableQuestions
+        .sort(() => Math.random() - 0.5)
+        .slice(0, questionCount)
+        .map((q, index) => ({
+          id: q.id,
+          question: q.question,
+          options: q.options,
+          correctAnswer: q.correct_answer,
+          difficulty: q.difficulty,
+          explanation: q.explanation || '',
+          topic: q.topic
+        }));
+      
+      setQuestions(selectedQuestions);
+      setQuestionStartTime(Date.now());
+      
+      toast({
+        title: "Questões carregadas com sucesso!",
+        description: `${selectedQuestions.length} questões sobre ${topic} foram carregadas do banco de dados.`
+      });
+      
+    } catch (error: any) {
+      const errorMessage = error.message || "Erro desconhecido ao carregar questões";
+      setError(errorMessage);
+      
+      toast({
+        title: "Erro ao carregar questões",
+        description: errorMessage,
+        variant: "destructive"
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateInitialQuestions = async () => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const generatedQuestions = await openAIService.generateQuestions(
+        topic, 
+        Math.min(questionCount, 3), // Gerar primeiras 3 questões
+        currentDifficulty
+      );
+      
+      // Salvar questões no banco de dados imediatamente
+      const { SupabaseService } = await import('@/services/supabase');
+      const questionsToSave = generatedQuestions.map(q => ({
+        topic: topic,
+        question: q.question,
+        options: q.options,
+        correct_answer: q.correctAnswer,
+        difficulty: q.difficulty,
+        explanation: q.explanation || ''
+      }));
+      
+      const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
+      
+      if (saveError) {
+        console.warn('Erro ao salvar questões no banco:', saveError);
+        // Continuar mesmo se não conseguir salvar
+      } else {
+        console.log('Questões salvas no banco de dados:', savedQuestions?.length);
+      }
+      
+      // Atribuir IDs sequenciais
+      const questionsWithIds = generatedQuestions.map((q, index) => ({
+        ...q,
+        id: nextQuestionId + index
+      }));
+      
+      setQuestions(questionsWithIds);
+      setNextQuestionId(nextQuestionId + generatedQuestions.length);
+      setQuestionStartTime(Date.now());
+      
+      toast({
+        title: "Questões geradas com sucesso!",
+        description: `${generatedQuestions.length} questões sobre ${topic} foram criadas e salvas no banco de dados.`
+      });
+      
+    } catch (error: any) {
+      const errorMessage = error.message || "Erro desconhecido ao gerar questões";
+      setError(errorMessage);
+      
+      toast({
+        title: "Erro ao gerar questões",
+        description: errorMessage,
+        variant: "destructive"
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateNextQuestion = async (difficulty: 'easy' | 'medium' | 'hard') => {
+    try {
+      const newQuestion = await openAIService.generateAdaptiveQuestion(
+        topic,
+        difficulty,
+        answers.map(a => ({ correct: a.correct, difficulty: a.difficulty }))
+      );
+      
+      // Salvar questão no banco de dados
+      const { SupabaseService } = await import('@/services/supabase');
+      const questionToSave = {
+        topic: topic,
+        question: newQuestion.question,
+        options: newQuestion.options,
+        correct_answer: newQuestion.correct_answer,
+        difficulty: newQuestion.difficulty,
+        explanation: newQuestion.explanation || ''
+      };
+      
+      const { error: saveError } = await SupabaseService.saveQuestionToDatabase(questionToSave);
+      
+      if (saveError) {
+        console.warn('Erro ao salvar questão no banco:', saveError);
+      } else {
+        console.log('Questão adicional salva no banco de dados');
+      }
+      
+      // Atribuir ID sequencial
+      const questionWithId = {
+        ...newQuestion,
+        id: nextQuestionId
+      };
+      
+      setQuestions(prev => [...prev, questionWithId]);
+      setNextQuestionId(prev => prev + 1);
+      
+    } catch (error: any) {
+      toast({
+        title: "Erro ao gerar próxima questão",
+        description: "Usando questão de backup",
+        variant: "destructive"
+      });
+      
+      // Questão de backup em caso de erro
+      const backupQuestion: Question = {
+        id: nextQuestionId,
+        question: `Questão sobre ${topic} (Questão de backup - nível ${difficulty})`,
+        options: [
+          "Esta é uma questão de backup gerada automaticamente",
+          "Opção B de backup",
+          "Opção C de backup", 
+          "Opção D de backup"
+        ],
+        correctAnswer: 0,
+        difficulty,
+        explanation: "Esta é uma questão de backup devido a um erro na geração automática."
+      };
+      
+      setQuestions(prev => [...prev, backupQuestion]);
+      setNextQuestionId(prev => prev + 1);
+    }
+  };
+
+  const adaptDifficulty = (): 'easy' | 'medium' | 'hard' => {
+    if (answers.length < 2) return currentDifficulty;
+    
+    const recentAnswers = answers.slice(-2);
+    const correctCount = recentAnswers.filter(a => a.correct).length;
+    
+    if (correctCount >= 2) {
+      // Aumentar dificuldade
+      if (currentDifficulty === 'easy') return 'medium';
+      if (currentDifficulty === 'medium') return 'hard';
+      return 'hard';
+    } else if (correctCount === 0) {
+      // Diminuir dificuldade
+      if (currentDifficulty === 'hard') return 'medium';
+      if (currentDifficulty === 'medium') return 'easy';
+      return 'easy';
+    }
+    
+    return currentDifficulty;
+  };
+
+  const handleAnswerSelect = (answerIndex: number) => {
+    setSelectedAnswer(answerIndex);
+  };
+
+  const handleNextQuestion = async () => {
+    if (selectedAnswer === null) return;
+
+    const timeSpent = Date.now() - questionStartTime;
+    const correct = selectedAnswer === questions[currentQuestion].correctAnswer;
+    
+    // Debug: verificar valores
+    console.log('🔍 Debug da resposta:', {
+      selectedAnswer,
+      correctAnswer: questions[currentQuestion].correctAnswer,
+      correct,
+      questionId: questions[currentQuestion].id,
+      question: questions[currentQuestion].question.substring(0, 50) + '...'
+    });
+    
+    const newAnswer = {
+      questionId: questions[currentQuestion].id,
+      selectedAnswer,
+      correct,
+      difficulty: questions[currentQuestion].difficulty,
+      timeSpent
+    };
+
+    setAnswers(prev => {
+      const updatedAnswers = [...prev, newAnswer];
+      
+      // Se é a última questão, permitir continuar para finalizar
+      if (currentQuestion >= questionCount - 1) {
+        setCanContinue(true);
+      } else {
+        setCanContinue(true);
+      }
+      
+      return updatedAnswers;
+    });
+    setShowResult(true);
+  };
+
+  const handleContinue = async () => {
+    if (currentQuestion >= questionCount - 1) {
+      // Última questão - finalizar quiz
+      completeQuizWithAnswers(answers);
+    } else {
+      // Próxima questão
+      if (currentQuestion >= questions.length - 1) {
+        const nextDifficulty = adaptDifficulty();
+        setCurrentDifficulty(nextDifficulty);
+        await generateNextQuestion(nextDifficulty);
+      }
+      
+      setCurrentQuestion(prev => prev + 1);
+      setSelectedAnswer(null);
+      setShowResult(false);
+      setCanContinue(false);
+      setQuestionStartTime(Date.now());
+    }
+  };
+
+  const completeQuizWithAnswers = async (finalAnswers: typeof answers) => {
+    const correctAnswers = finalAnswers.filter(a => a.correct).length;
+    const averageDifficulty = finalAnswers.reduce((acc, a) => {
+      const difficultyScore = a.difficulty === 'easy' ? 1 : a.difficulty === 'medium' ? 2 : 3;
+      return acc + difficultyScore;
+    }, 0) / finalAnswers.length;
+
+    // Calcular proficiência baseada em acertos e dificuldade
+    const baseScore = (correctAnswers / questionCount) * 100;
+    const difficultyBonus = (averageDifficulty - 1) * 10;
+    const finalScore = Math.min(100, baseScore + difficultyBonus);
+
+    let proficiencyLevel = "Iniciante";
+    if (finalScore >= 80) proficiencyLevel = "Avançado";
+    else if (finalScore >= 60) proficiencyLevel = "Intermediário";
+
+    const sessionData = {
+      student_id: studentId,
+      student_name: studentName,
+      topic,
+      start_time: sessionStartTime,
+      end_time: new Date().toISOString(),
+      total_questions: questionCount,
+      correct_answers: correctAnswers,
+      score: finalScore,
+      proficiency_level: proficiencyLevel,
+      questions: finalAnswers.map(a => {
+        const question = questions.find(q => q.id === a.questionId);
+        return {
+          question_id: `q_${a.questionId}`,
+          question: question?.question || "",
+          options: question?.options || [],
+          explanation: question?.explanation || "",
+          selected_answer: a.selectedAnswer,
+          correct_answer: question?.correctAnswer || 0,
+          correct: a.correct,
+          difficulty: a.difficulty,
+          time_spent: a.timeSpent
+        };
+      })
+    };
+
+    try {
+      // Salvar no Supabase
+      if (isPreConfigured && quizId && classId) {
+        // Salvar como sessão de quiz de turma
+        const classSessionData = {
+          class_id: classId,
+          quiz_id: quizId,
+          student_id: studentId,
+          student_name: studentName,
+          topic,
+          start_time: sessionStartTime,
+          end_time: new Date().toISOString(),
+          total_questions: questionCount,
+          correct_answers: correctAnswers,
+          score: finalScore,
+          proficiency_level: proficiencyLevel,
+          questions: finalAnswers.map(a => {
+            const question = questions.find(q => q.id === a.questionId);
+            return {
+              id: a.questionId,
+              question: question?.question || "",
+              options: question?.options || [],
+              explanation: question?.explanation || "",
+              correct_answer: question?.correctAnswer || 0,
+              user_answer: a.selectedAnswer,
+              is_correct: a.correct,
+              difficulty: a.difficulty,
+              time_spent: a.timeSpent
+            };
+          })
+        };
+        console.log('💾 Salvando sessão de turma:', classSessionData);
+        await SupabaseService.saveClassQuizSession(classSessionData);
+      } else {
+        // Salvar como sessão normal
+        console.log('💾 Salvando sessão normal:', sessionData);
+        await SupabaseService.saveQuizSession(sessionData);
+      }
+      
+      // Salvar questões no banco
+      await SupabaseService.saveQuestions(
+        questions.map(q => ({
+          topic,
+          question: q.question,
+          options: q.options,
+          correct_answer: q.correctAnswer,
+          difficulty: q.difficulty,
+          explanation: q.explanation || ""
+        }))
+      );
+
+      toast({
+        title: "Quiz salvo com sucesso!",
+        description: "Seus dados foram salvos para análise."
+      });
+    } catch (error) {
+      console.error('❌ Erro ao salvar quiz:', error);
+      console.error('❌ Detalhes do erro:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name
+      });
+      toast({
+        title: "Erro ao salvar",
+        description: `Os dados não puderam ser salvos: ${error.message}`,
+        variant: "destructive"
+      });
+    }
+
+    // Debug: verificar se todas as questões foram encontradas
+    console.log('Total answers:', finalAnswers.length);
+    console.log('Total questions:', questions.length);
+    console.log('Answers:', finalAnswers.map(a => ({ questionId: a.questionId, correct: a.correct })));
+    console.log('Questions:', questions.map(q => ({ id: q.id, question: q.question.substring(0, 50) + '...' })));
+
+    const detailedResults = finalAnswers.map(a => {
+      const question = questions.find(q => q.id === a.questionId);
+      if (!question) {
+        console.warn(`Questão não encontrada para ID: ${a.questionId}`);
+      }
+      return {
+        question: question?.question || `Questão ${a.questionId} (não encontrada)`,
+        correct: a.correct,
+        difficulty: a.difficulty,
+        timeSpent: a.timeSpent
+      };
+    });
+
+    const results: QuizResults = {
+      score: finalScore,
+      totalQuestions: questionCount,
+      proficiencyLevel,
+      correctAnswers,
+      averageDifficulty,
+      detailedResults
+    };
+
+    onComplete(results);
+  };
+
+
+  const getDifficultyColor = (difficulty: string) => {
+    switch (difficulty) {
+      case 'easy': return 'bg-easy text-easy-foreground';
+      case 'medium': return 'bg-medium text-medium-foreground';
+      case 'hard': return 'bg-hard text-hard-foreground';
+      default: return 'bg-medium text-medium-foreground';
+    }
+  };
+
+  const getDifficultyTrend = () => {
+    if (answers.length < 2) return null;
+    const recentCorrect = answers.slice(-2).filter(a => a.correct).length;
+    if (recentCorrect >= 2) return <TrendingUp className="h-4 w-4 text-green-500" />;
+    if (recentCorrect === 0) return <TrendingDown className="h-4 w-4 text-red-500" />;
+    return null;
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-secondary flex items-center justify-center p-4">
+        <Card className="p-8 text-center shadow-elegant max-w-md w-full">
+          <Brain className="h-12 w-12 mx-auto mb-4 text-primary animate-pulse" />
+          <h2 className="text-xl font-semibold mb-2">Gerando questões com IA...</h2>
+          <p className="text-muted-foreground mb-4">
+            Criando um quiz personalizado sobre "{topic}"
+          </p>
+          <div className="flex items-center justify-center text-sm text-muted-foreground">
+            <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent mr-2"></div>
+            Isso pode levar alguns segundos...
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (error || questions.length === 0) {
+    return (
+      <div className="min-h-screen bg-gradient-secondary flex items-center justify-center p-4">
+        <Card className="p-8 text-center shadow-elegant max-w-md w-full">
+          <AlertCircle className="h-12 w-12 mx-auto mb-4 text-destructive" />
+          <h2 className="text-xl font-semibold mb-2">Erro ao gerar questões</h2>
+          <p className="text-muted-foreground mb-4">
+            {error || "Não foi possível carregar as questões"}
+          </p>
+          <Button 
+            onClick={() => window.location.reload()} 
+            variant="outline"
+            className="w-full"
+          >
+            Tentar Novamente
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const question = questions[currentQuestion];
+  const progress = ((currentQuestion + 1) / questionCount) * 100;
+
+  return (
+    <div className="min-h-screen bg-gradient-secondary p-4">
+      <div className="max-w-4xl mx-auto space-y-6">
+        {/* Header */}
+        <Card className="p-4 shadow-card">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <Brain className="h-6 w-6 text-primary flex-shrink-0" />
+              <h1 className="text-lg sm:text-xl font-semibold break-words min-w-0 overflow-wrap-anywhere">{topic}</h1>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <Badge className={getDifficultyColor(question.difficulty)}>
+                {question.difficulty === 'easy' ? 'Fácil' : 
+                 question.difficulty === 'medium' ? 'Médio' : 'Difícil'}
+              </Badge>
+              {getDifficultyTrend()}
+            </div>
+          </div>
+          
+          <div className="space-y-2">
+            <div className="flex justify-between text-sm text-muted-foreground">
+              <span>Questão {currentQuestion + 1} de {questionCount}</span>
+              <span>{Math.round(progress)}% completo</span>
+            </div>
+            <Progress value={progress} className="h-2" />
+          </div>
+        </Card>
+
+        {/* Question Card */}
+        <Card className="p-6 shadow-elegant">
+          <div className="space-y-6">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-primary/10 rounded-lg flex-shrink-0">
+                <Clock className="h-5 w-5 text-primary" />
+              </div>
+              <h2 className="text-lg sm:text-xl font-medium quiz-option-text flex-1 text-gray-900">
+                {question.question}
+              </h2>
+            </div>
+
+            <div className="space-y-3">
+              {question.options.map((option, index) => {
+                let buttonClass = "w-full p-4 text-left border-2 transition-all duration-300 hover:scale-[1.02]";
+                
+                if (showResult) {
+                  if (index === question.correctAnswer) {
+                    buttonClass += " bg-green-500 border-green-600 text-white";
+                  } else if (index === selectedAnswer && index !== question.correctAnswer) {
+                    buttonClass += " bg-red-500 border-red-600 text-white";
+                  } else {
+                    buttonClass += " border-gray-300 bg-gray-50 text-gray-700 opacity-60";
+                  }
+                } else {
+                  if (selectedAnswer === index) {
+                    buttonClass += " border-blue-500 bg-blue-50 text-gray-900";
+                  } else {
+                    buttonClass += " border-gray-300 bg-white text-gray-900 hover:border-blue-500 hover:bg-blue-50 hover:text-gray-900";
+                  }
+                }
+
+                return (
+                  <Button
+                    key={index}
+                    variant="outline"
+                    className={`${buttonClass} h-auto min-h-[60px]`}
+                    onClick={() => !showResult && handleAnswerSelect(index)}
+                    disabled={showResult}
+                  >
+                    <div className="flex items-start justify-between w-full gap-3 min-h-[44px]">
+                      <span className="text-left quiz-option-text flex-1">{option}</span>
+                      <div className="flex-shrink-0">
+                        {showResult && index === question.correctAnswer && (
+                          <CheckCircle2 className="h-5 w-5" />
+                        )}
+                        {showResult && index === selectedAnswer && index !== question.correctAnswer && (
+                          <XCircle className="h-5 w-5" />
+                        )}
+                      </div>
+                    </div>
+                  </Button>
+                );
+              })}
+            </div>
+
+            {showResult && (
+              <div className="space-y-4">
+                <div className="p-4 bg-gray-100 rounded-lg">
+                  <h3 className="font-medium mb-2 text-gray-900">Explicação:</h3>
+                  <p className="text-sm text-gray-700 break-words hyphens-auto leading-relaxed">
+                    {question.explanation}
+                  </p>
+                </div>
+                
+                {canContinue && (
+                  <Button
+                    onClick={handleContinue}
+                    className="w-full bg-blue-600 hover:bg-blue-700 border-0 text-white shadow-lg hover:scale-105 transition-all duration-300"
+                    size="lg"
+                  >
+                    {currentQuestion >= questionCount - 1 ? 'Finalizar Quiz' : 'Continuar'}
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {!showResult && (
+              <Button
+                onClick={handleNextQuestion}
+                disabled={selectedAnswer === null}
+                className="w-full bg-blue-600 hover:bg-blue-700 border-0 text-white shadow-lg hover:scale-105 transition-all duration-300 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                size="lg"
+              >
+                {currentQuestion === questionCount - 1 ? "Finalizar Quiz" : "Responder"}
+              </Button>
+            )}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+};
