@@ -70,11 +70,67 @@ export const StudentDashboardNew = React.memo(({ user }: StudentDashboardNewProp
   const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
   const [availableQuizzes, setAvailableQuizzes] = useState<AvailableQuiz[]>([]);
   const [loading, setLoading] = useState(true);
+  const [classCode, setClassCode] = useState("");
+  const [isJoiningClass, setIsJoiningClass] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
     loadDashboardData();
   }, [user.id]);
+
+  const handleJoinClass = async () => {
+    if (!classCode.trim()) {
+      toast({
+        title: "Erro",
+        description: "Por favor, digite o código da turma.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsJoiningClass(true);
+    try {
+      const trimmedCode = classCode.trim().toUpperCase();
+      const { data: classData, error: classError } = await SupabaseService.getClassByCode(trimmedCode);
+      
+      if (classError || !classData) {
+        toast({
+          title: "Erro",
+          description: "Código da turma inválido. Verifique e tente novamente.",
+          variant: "destructive"
+        });
+        return;
+      }
+
+      // Entrar na turma
+      const { error: joinError } = await SupabaseService.joinClass(
+        classData.id, 
+        user.id, 
+        user.user_metadata?.name || user.email
+      );
+
+      if (joinError) {
+        throw joinError;
+      }
+
+      toast({
+        title: "Sucesso!",
+        description: `Você entrou na turma "${classData.name}".`
+      });
+
+      setClassCode("");
+      loadDashboardData(); // Recarregar dados
+
+    } catch (error: any) {
+      toast({
+        title: "Erro",
+        description: error.message || "Erro ao entrar na turma. Tente novamente.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsJoiningClass(false);
+    }
+  };
 
   const loadDashboardData = async () => {
     try {
@@ -233,6 +289,39 @@ export const StudentDashboardNew = React.memo(({ user }: StudentDashboardNewProp
 
           {/* Coluna Principal */}
           <div className="lg:col-span-2 space-y-6">
+
+            {/* Entrar em Turma */}
+            <Card className="p-6">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="p-2 bg-primary/10 rounded-lg">
+                  <Plus className="h-5 w-5 text-primary" />
+                </div>
+                <h2 className="text-xl font-semibold">Entrar em uma Turma</h2>
+              </div>
+              
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="flex-1">
+                  <label htmlFor="classCode" className="text-sm font-medium">Código da Turma</label>
+                  <input
+                    id="classCode"
+                    type="text"
+                    placeholder="Digite o código da turma (ex: ABC123)"
+                    value={classCode}
+                    onChange={(e) => setClassCode(e.target.value.toUpperCase())}
+                    className="mt-2 w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <Button
+                    onClick={handleJoinClass}
+                    disabled={isJoiningClass}
+                    className="bg-gradient-to-r from-blue-500 to-purple-600 border-0 text-white shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-300"
+                  >
+                    {isJoiningClass ? "Entrando..." : "Entrar na Turma"}
+                  </Button>
+                </div>
+              </div>
+            </Card>
 
             {/* Quizzes Disponíveis */}
             <Card className="p-6">
