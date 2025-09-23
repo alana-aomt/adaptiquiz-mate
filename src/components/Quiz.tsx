@@ -28,6 +28,7 @@ interface QuizProps {
   quizId?: number;
   classId?: number;
   aiProvider?: AIProvider;
+  questionSource?: 'generate' | 'bank';
 }
 
 interface QuizResults {
@@ -82,7 +83,7 @@ const levenshteinDistance = (str1: string, str2: string): number => {
   return matrix[str2.length][str1.length];
 };
 
-export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, studentId, onComplete, isPreConfigured = false, quizId, classId, aiProvider }: QuizProps) => {
+export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, studentId, onComplete, isPreConfigured = false, quizId, classId, aiProvider, questionSource = 'generate' }: QuizProps) => {
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
@@ -264,47 +265,100 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
     setError(null);
     
     try {
-      // Gerar questões suficientes para o quiz ou pelo menos 5
-      const questionsToGenerate = Math.min(questionCount, 5);
-      const generatedQuestions = await aiService.generateQuestions(
-        topic,
-        questionsToGenerate,
-        currentDifficulty
-      );
-      
-      // Salvar questões no banco de dados imediatamente
       const { SupabaseService } = await import('@/services/supabase');
-      const questionsToSave = generatedQuestions.map(q => ({
-        topic: topic,
-        question: q.question,
-        options: q.options,
-        correct_answer: q.correctAnswer,
-        difficulty: q.difficulty,
-        explanation: q.explanation || ''
-      }));
-      
-      const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
-      
-      if (saveError) {
-        console.warn('Erro ao salvar questões no banco:', saveError);
-        // Continuar mesmo se não conseguir salvar
+      let questionsToUse: Question[] = [];
+
+      // Verificar a fonte das questões
+      if (questionSource === 'bank') {
+        console.log('📚 Buscando questões do banco de dados...');
+        
+        // Buscar questões do banco
+        const { data: bankQuestions, error: bankError } = await SupabaseService.getQuestionBank({
+          topic: topic,
+          difficulty: currentDifficulty,
+          limit: questionCount
+        });
+
+        if (bankError) {
+          console.warn('Erro ao buscar questões do banco:', bankError);
+          toast({
+            title: "Aviso",
+            description: "Erro ao buscar questões do banco. Gerando novas questões...",
+            variant: "destructive"
+          });
+          // Fallback para gerar se houver erro no banco
+          const generatedQuestions = await aiService.generateQuestions(
+            topic,
+            Math.min(questionCount, 5),
+            currentDifficulty
+          );
+          questionsToUse = generatedQuestions;
+        } else {
+          questionsToUse = bankQuestions?.questions || [];
+          console.log(`✅ ${questionsToUse.length} questões encontradas no banco para o tópico "${topic}".`);
+          
+          if (questionsToUse.length === 0) {
+            console.log('⚠️ Nenhuma questão encontrada no banco. Gerando novas questões...');
+            toast({
+              title: "Aviso",
+              description: "Nenhuma questão encontrada no banco para este tópico. Gerando novas questões...",
+              variant: "destructive"
+            });
+            const generatedQuestions = await aiService.generateQuestions(
+              topic,
+              Math.min(questionCount, 5),
+              currentDifficulty
+            );
+            questionsToUse = generatedQuestions;
+          }
+        }
       } else {
-        console.log('Questões salvas no banco de dados:', savedQuestions?.length);
+        console.log('🤖 Gerando novas questões via IA...');
+        
+        // Gerar questões suficientes para o quiz ou pelo menos 5
+        const questionsToGenerate = Math.min(questionCount, 5);
+        const generatedQuestions = await aiService.generateQuestions(
+          topic,
+          questionsToGenerate,
+          currentDifficulty
+        );
+        
+        // Salvar questões no banco de dados imediatamente
+        const questionsToSave = generatedQuestions.map(q => ({
+          topic: topic,
+          question: q.question,
+          options: q.options,
+          correct_answer: q.correctAnswer,
+          difficulty: q.difficulty,
+          explanation: q.explanation || ''
+        }));
+        
+        const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
+        
+        if (saveError) {
+          console.warn('Erro ao salvar questões no banco:', saveError);
+          // Continuar mesmo se não conseguir salvar
+        } else {
+          console.log('Questões salvas no banco de dados:', savedQuestions?.length);
+        }
+        
+        questionsToUse = generatedQuestions;
       }
       
       // Atribuir IDs sequenciais
-      const questionsWithIds = generatedQuestions.map((q, index) => ({
+      const questionsWithIds = questionsToUse.map((q, index) => ({
         ...q,
         id: nextQuestionId + index
       }));
       
       setQuestions(questionsWithIds);
-      setNextQuestionId(nextQuestionId + generatedQuestions.length);
+      setNextQuestionId(nextQuestionId + questionsToUse.length);
       setQuestionStartTime(Date.now());
       
+      const sourceText = questionSource === 'bank' ? 'do banco de dados' : 'geradas via IA';
       toast({
-        title: "Questões geradas com sucesso!",
-        description: `${generatedQuestions.length} questões sobre ${topic} foram criadas e salvas no banco de dados.`
+        title: "Questões carregadas com sucesso!",
+        description: `${questionsToUse.length} questões sobre ${topic} foram ${sourceText}.`
       });
       
     } catch (error: any) {

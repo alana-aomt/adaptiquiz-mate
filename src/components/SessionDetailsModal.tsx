@@ -32,6 +32,7 @@ interface SessionDetailsModalProps {
 export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetailsModalProps) => {
   const [sessionData, setSessionData] = useState<StudentSession | ClassQuizSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [questionBankData, setQuestionBankData] = useState<any[]>([]);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -45,13 +46,35 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
 
     try {
       setLoading(true);
-      const { data, error } = await SupabaseService.getSessionDetails(sessionId);
+      console.log('🔍 Carregando detalhes da sessão:', sessionId, typeof sessionId);
+      // Garantir que sessionId seja um número ou string válido
+      const validSessionId = typeof sessionId === 'string' ? parseInt(sessionId) || sessionId : sessionId;
+      const { data, error } = await SupabaseService.getSessionDetails(validSessionId);
 
       if (error) {
         throw new Error(error.message || 'Erro ao carregar detalhes da sessão');
       }
 
       setSessionData(data);
+
+      // Se temos dados da sessão, tentar buscar opções do question_bank se necessário
+      if (data && data.questions) {
+        const needsOptions = data.questions.some((q: any) => !q.options || q.options.length === 0);
+        if (needsOptions) {
+          try {
+            const { data: bankData, error: bankError } = await SupabaseService.getQuestionBank({ limit: 100 });
+            if (bankError) {
+              console.warn('Erro ao carregar question bank:', bankError);
+              setQuestionBankData([]);
+            } else {
+              setQuestionBankData(Array.isArray(bankData) ? bankData : []);
+            }
+          } catch (bankError) {
+            console.warn('Não foi possível carregar question bank:', bankError);
+            setQuestionBankData([]);
+          }
+        }
+      }
     } catch (error: any) {
       console.error('Erro ao carregar detalhes da sessão:', error);
       toast({
@@ -108,6 +131,27 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
   };
 
   const getOptionLetter = (index: number) => String.fromCharCode(65 + index);
+
+  // Função para tentar recuperar opções do question_bank
+  const getOptionsFromBank = (questionText: string, topic: string) => {
+    try {
+      if (!Array.isArray(questionBankData) || questionBankData.length === 0) return null;
+      
+      // Buscar questão similar no banco
+      const bankQuestion = questionBankData.find(q => 
+        q && q.question && (
+          q.question === questionText || 
+          q.topic === topic ||
+          (questionText && q.question.includes(questionText.substring(0, 50)))
+        )
+      );
+      
+      return bankQuestion?.options || null;
+    } catch (error) {
+      console.warn('Erro ao buscar opções no question bank:', error);
+      return null;
+    }
+  };
 
   if (!sessionData && !loading) {
     return (
@@ -298,88 +342,100 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
                                 explanation = (questionData as any).explanation;
                               }
 
-                              if (options.length > 0) {
-                                return (
-                                  <div className="space-y-3">
-                                    {/* Opções */}
-                                    <div className="space-y-2">
-                                      {options.map((option: string, optionIndex: number) => {
-                                        const isSelected = optionIndex === questionData.selected_answer;
-                                        const isCorrect = optionIndex === questionData.correct_answer;
+                              // Se não temos opções, tentar recuperar do question_bank
+                              if (options.length === 0) {
+                                try {
+                                  const bankOptions = getOptionsFromBank(questionData.question, sessionData?.topic || '');
+                                  if (bankOptions && Array.isArray(bankOptions) && bankOptions.length > 0) {
+                                    options = bankOptions;
+                                  } else {
+                                    // Fallback: mostrar opções genéricas
+                                    const expectedOptions = 4; // Assumindo 4 opções por padrão
+                                    options = Array.from({ length: expectedOptions }, (_, i) => 
+                                      `Opção ${getOptionLetter(i)}`
+                                    );
+                                  }
+                                } catch (error) {
+                                  console.warn('Erro ao recuperar opções do question bank:', error);
+                                  // Fallback: mostrar opções genéricas
+                                  const expectedOptions = 4;
+                                  options = Array.from({ length: expectedOptions }, (_, i) => 
+                                    `Opção ${getOptionLetter(i)}`
+                                  );
+                                }
+                              }
 
-                                        return (
-                                          <div
-                                            key={optionIndex}
-                                            className={`p-3 rounded-lg border text-sm ${
-                                              isSelected && isCorrect
-                                                ? 'bg-green-50 border-green-200 text-green-800'
-                                                : isSelected && !isCorrect
-                                                ? 'bg-red-50 border-red-200 text-red-800'
-                                                : isCorrect
-                                                ? 'bg-blue-50 border-blue-200 text-blue-800'
-                                                : 'bg-gray-50 border-gray-200'
-                                            }`}
-                                          >
-                                            <div className="flex items-center justify-between">
-                                              <div className="flex items-center gap-2">
-                                                <span className="font-medium">
-                                                  {getOptionLetter(optionIndex)}.
-                                                </span>
-                                                <span>{option}</span>
-                                              </div>
-                                              <div className="flex items-center gap-1">
-                                                {isSelected && (
-                                                  <Badge variant="outline" className="text-xs">
-                                                    Selecionada
-                                                  </Badge>
-                                                )}
-                                                {isCorrect && (
-                                                  <Badge variant="outline" className="text-xs text-green-600">
-                                                    Correta
-                                                  </Badge>
-                                                )}
-                                              </div>
+                              return (
+                                <div className="space-y-3">
+                                  {/* Opções */}
+                                  <div className="space-y-2">
+                                    {options.map((option: string, optionIndex: number) => {
+                                      const isSelected = optionIndex === questionData.selected_answer;
+                                      const isCorrect = optionIndex === questionData.correct_answer;
+
+                                      return (
+                                        <div
+                                          key={optionIndex}
+                                          className={`p-3 rounded-lg border text-sm ${
+                                            isSelected && isCorrect
+                                              ? 'bg-green-50 border-green-200 text-green-800'
+                                              : isSelected && !isCorrect
+                                              ? 'bg-red-50 border-red-200 text-red-800'
+                                              : isCorrect
+                                              ? 'bg-blue-50 border-blue-200 text-blue-800'
+                                              : 'bg-gray-50 border-gray-200'
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-2">
+                                              <span className="font-medium">
+                                                {getOptionLetter(optionIndex)}.
+                                              </span>
+                                              <span>{option}</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                              {isSelected && (
+                                                <Badge variant="outline" className="text-xs">
+                                                  Selecionada
+                                                </Badge>
+                                              )}
+                                              {isCorrect && (
+                                                <Badge variant="outline" className="text-xs text-green-600">
+                                                  Correta
+                                                </Badge>
+                                              )}
                                             </div>
                                           </div>
-                                        );
-                                      })}
-                                    </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
 
-                                    {/* Feedback/Explicação */}
-                                    {explanation && (
-                                      <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                                        <h4 className="font-medium text-blue-900 mb-2 flex items-center gap-2">
-                                          <AlertCircle className="h-4 w-4" />
-                                          Explicação
-                                        </h4>
-                                        <p className="text-sm text-blue-800 leading-relaxed">
-                                          {explanation}
-                                        </p>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              } else {
-                                return (
-                                  <div className="space-y-3">
-                                    <div className="p-3 text-sm text-gray-500 bg-gray-50 rounded">
-                                      <p>Resposta do aluno: Opção {getOptionLetter(questionData.selected_answer)}</p>
-                                      <p>Resposta correta: Opção {getOptionLetter(questionData.correct_answer)}</p>
+                                  {/* Feedback/Explicação */}
+                                  {explanation && (
+                                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                                      <h4 className="font-medium text-blue-900 mb-2 flex items-center gap-2">
+                                        <AlertCircle className="h-4 w-4" />
+                                        Explicação
+                                      </h4>
+                                      <p className="text-sm text-blue-800 leading-relaxed">
+                                        {explanation}
+                                      </p>
                                     </div>
-                                    {explanation && (
-                                      <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                                        <h4 className="font-medium text-blue-900 mb-2 flex items-center gap-2">
-                                          <AlertCircle className="h-4 w-4" />
-                                          Explicação
-                                        </h4>
-                                        <p className="text-sm text-blue-800 leading-relaxed">
-                                          {explanation}
-                                        </p>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              }
+                                  )}
+
+                                  {/* Aviso se as opções não estão disponíveis */}
+                                  {options.length > 0 && options.every(opt => opt.startsWith('Opção ')) && (
+                                    <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                                      <p className="text-sm text-yellow-800">
+                                        <AlertCircle className="h-4 w-4 inline mr-2" />
+                                        As alternativas completas não estão disponíveis para esta sessão. 
+                                        Apenas as letras das opções são mostradas.
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                              );
                             })()}
                           </div>
                         </div>

@@ -18,6 +18,7 @@ interface QuizSetupProps {
     studentName: string;
     studentId: string;
     aiProvider?: AIProvider;
+    questionSource: 'generate' | 'bank';
   }) => void;
 }
 
@@ -28,6 +29,7 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
   const [studentName, setStudentName] = useState("");
   const [studentId, setStudentId] = useState("");
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | undefined>();
+  const [questionSource, setQuestionSource] = useState<'generate' | 'bank'>('generate');
 
   const handleStart = () => {
     if (!topic.trim() || !studentName.trim()) {
@@ -41,6 +43,7 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
       studentName: studentName.trim(),
       studentId: studentId.trim() || `student_${Date.now()}`,
       aiProvider: selectedProvider,
+      questionSource,
     });
   };
 
@@ -146,6 +149,36 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
                 selectedProvider={selectedProvider}
                 onProviderChange={setSelectedProvider}
               />
+
+              {/* Question Source Selector */}
+              <div className="space-y-2">
+                <Label htmlFor="questionSource">Fonte das Questões</Label>
+                <Select value={questionSource} onValueChange={(value: 'generate' | 'bank') => setQuestionSource(value)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="generate">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-blue-500" />
+                        <span>Gerar novas questões (IA)</span>
+                      </div>
+                    </SelectItem>
+                    <SelectItem value="bank">
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="h-4 w-4 text-green-500" />
+                        <span>Usar banco de questões</span>
+                      </div>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-sm text-muted-foreground">
+                  {questionSource === 'generate' 
+                    ? 'O sistema gerará questões personalizadas usando inteligência artificial'
+                    : 'O sistema utilizará questões já existentes no banco de dados'
+                  }
+                </p>
+              </div>
 
             </div>
 

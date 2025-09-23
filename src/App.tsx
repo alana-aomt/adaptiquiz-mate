@@ -13,6 +13,7 @@ import { QuizPage } from "@/pages/QuizPage";
 import { Sessoes } from "@/pages/Sessoes";
 import { BancoDeQuestoes } from "@/pages/BancoDeQuestoes";
 import { Usuarios } from "@/pages/Usuarios";
+import { Configuracoes } from "@/pages/Configuracoes";
 import { LayoutWrapper } from "@/components/LayoutWrapper";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Logout } from "@/components/Logout";
@@ -58,6 +59,7 @@ const App = () => (
               <Route path="sessoes" element={<Sessoes />} />
               <Route path="banco-de-questoes" element={<BancoDeQuestoes />} />
               <Route path="usuarios" element={<Usuarios />} />
+              <Route path="configuracoes" element={<Configuracoes />} />
             </Route>
 
             {/* Rotas públicas com footer */}

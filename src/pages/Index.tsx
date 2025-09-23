@@ -13,6 +13,7 @@ interface QuizConfig {
   studentName: string;
   studentId: string;
   aiProvider?: AIProvider;
+  questionSource?: 'generate' | 'bank';
 }
 
 interface QuizResults {
@@ -64,6 +65,7 @@ const Index = () => {
         studentId={quizConfig.studentId}
         onComplete={handleQuizComplete}
         aiProvider={quizConfig.aiProvider}
+        questionSource={quizConfig.questionSource}
       />
     );
   }

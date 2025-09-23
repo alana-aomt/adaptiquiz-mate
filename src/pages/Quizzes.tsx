@@ -22,7 +22,9 @@ import {
   BookOpen,
   Users,
   Eye,
-  BarChart3
+  BarChart3,
+  Sparkles,
+  Database
 } from "lucide-react";
 
 export const Quizzes = () => {
@@ -35,6 +37,7 @@ export const Quizzes = () => {
   const [editingQuiz, setEditingQuiz] = useState<PreConfiguredQuiz | null>(null);
   const [userRole, setUserRole] = useState<string>('student');
   const [selectedQuizForResults, setSelectedQuizForResults] = useState<{ id: number; title: string } | null>(null);
+  const [questionCounts, setQuestionCounts] = useState<Record<string, number>>({});
   const [newQuiz, setNewQuiz] = useState({
     topic: "",
     questionCount: 10,
@@ -42,7 +45,8 @@ export const Quizzes = () => {
     classId: "",
     timeLimit: 15,
     maxAttempts: 1,
-    aiProvider: undefined as AIProvider | undefined
+    aiProvider: undefined as AIProvider | undefined,
+    questionSource: "generate" as "generate" | "bank"
   });
   const [editQuiz, setEditQuiz] = useState({
     topic: "",
@@ -52,7 +56,8 @@ export const Quizzes = () => {
     timeLimit: 15,
     maxAttempts: 1,
     status: "draft" as "draft" | "scheduled" | "active" | "completed" | "cancelled",
-    aiProvider: undefined as AIProvider | undefined
+    aiProvider: undefined as AIProvider | undefined,
+    questionSource: "generate" as "generate" | "bank"
   });
   const { toast } = useToast();
 
@@ -76,6 +81,7 @@ export const Quizzes = () => {
         ]);
 
         setQuizzes(teacherQuizzes || []);
+        await loadQuestionCounts(teacherQuizzes || []);
 
         if (classesError) {
           console.error('Erro ao carregar turmas:', classesError);
@@ -86,6 +92,7 @@ export const Quizzes = () => {
       } else {
         const studentQuizzes = await SupabaseService.getStudentQuizzes(user.id);
         setQuizzes(studentQuizzes || []);
+        await loadQuestionCounts(studentQuizzes || []);
       }
     } catch (error) {
       console.error('Erro ao carregar quizzes:', error);
@@ -96,6 +103,26 @@ export const Quizzes = () => {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadQuestionCounts = async (quizzes: PreConfiguredQuiz[]) => {
+    try {
+      const uniqueTopics = [...new Set(quizzes.map(quiz => quiz.topic))];
+      const counts: Record<string, number> = {};
+
+      for (const topic of uniqueTopics) {
+        const { data, error } = await SupabaseService.countQuestionsForTopic(topic);
+        if (!error && data !== undefined) {
+          counts[topic] = data;
+        } else {
+          counts[topic] = 0;
+        }
+      }
+
+      setQuestionCounts(counts);
+    } catch (error) {
+      console.warn('Erro ao carregar contagens de questões:', error);
     }
   };
 
@@ -142,7 +169,8 @@ export const Quizzes = () => {
         classId: "",
         timeLimit: 15,
         maxAttempts: 1,
-        aiProvider: undefined
+        aiProvider: undefined,
+        questionSource: "generate"
       });
       setIsCreateDialogOpen(false);
       loadData();
@@ -197,7 +225,8 @@ export const Quizzes = () => {
       timeLimit: quiz.time_limit_minutes || 15,
       maxAttempts: quiz.max_attempts || 1,
       status: quiz.status || "draft",
-      aiProvider: (quiz as any).ai_provider || undefined
+      aiProvider: (quiz as any).ai_provider || undefined,
+      questionSource: (quiz as any).question_source || "generate"
     });
     setIsEditDialogOpen(true);
   };
@@ -469,6 +498,36 @@ export const Quizzes = () => {
                   onProviderChange={(provider) => setNewQuiz({...newQuiz, aiProvider: provider})}
                 />
 
+                {/* Question Source Selector */}
+                <div>
+                  <Label htmlFor="questionSource">Fonte das Questões</Label>
+                  <Select value={newQuiz.questionSource} onValueChange={(value: 'generate' | 'bank') => setNewQuiz({...newQuiz, questionSource: value})}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="generate">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="h-4 w-4 text-blue-500" />
+                          <span>Gerar novas questões (IA)</span>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="bank">
+                        <div className="flex items-center gap-2">
+                          <BarChart3 className="h-4 w-4 text-green-500" />
+                          <span>Usar banco de questões</span>
+                        </div>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {newQuiz.questionSource === 'generate' 
+                      ? 'O sistema gerará questões personalizadas usando inteligência artificial'
+                      : 'O sistema utilizará questões já existentes no banco de dados'
+                    }
+                  </p>
+                </div>
+
                 <div className="flex justify-end space-x-2">
                   <Button
                     variant="outline"
@@ -614,6 +673,36 @@ export const Quizzes = () => {
                   onProviderChange={(provider) => setEditQuiz({...editQuiz, aiProvider: provider})}
                 />
 
+                {/* Question Source Selector */}
+                <div>
+                  <Label htmlFor="editQuestionSource">Fonte das Questões</Label>
+                  <Select value={editQuiz.questionSource} onValueChange={(value: 'generate' | 'bank') => setEditQuiz({...editQuiz, questionSource: value})}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="generate">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="h-4 w-4 text-blue-500" />
+                          <span>Gerar novas questões (IA)</span>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="bank">
+                        <div className="flex items-center gap-2">
+                          <BarChart3 className="h-4 w-4 text-green-500" />
+                          <span>Usar banco de questões</span>
+                        </div>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {editQuiz.questionSource === 'generate' 
+                      ? 'O sistema gerará questões personalizadas usando inteligência artificial'
+                      : 'O sistema utilizará questões já existentes no banco de dados'
+                    }
+                  </p>
+                </div>
+
                 <div className="flex justify-end space-x-2">
                   <Button
                     variant="outline"
@@ -751,6 +840,14 @@ export const Quizzes = () => {
                           <span>{quiz.max_attempts || 1} tentativas máx.</span>
                         </div>
                       )}
+
+                      {/* Informação sobre questões no banco */}
+                      <div className="flex items-center text-sm text-blue-600 bg-blue-50 px-2 py-1 rounded">
+                        <Database className="h-4 w-4 mr-1" />
+                        <span>
+                          {questionCounts[quiz.topic] || 0} questões no banco
+                        </span>
+                      </div>
                     </div>
 
                     <div className="pt-2 border-t">

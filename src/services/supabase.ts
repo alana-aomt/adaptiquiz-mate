@@ -238,20 +238,17 @@ export class SupabaseService {
     console.log('🔍 Buscando sessões para aluno:', studentId);
     
     try {
-      // REMOVIDO: Consulta perigosa que buscava todas as sessões
-      // Isso causava vazamento de dados entre usuários
-      
-      // Buscar por ID atual
-      let { data, error } = await supabase
+      // Buscar sessões individuais
+      let { data: normalSessions, error: normalError } = await supabase
         .from('quiz_sessions')
         .select('*')
         .eq('student_id', studentId)
         .order('created_at', { ascending: false });
 
-      console.log('🔍 Busca por ID atual:', data?.length || 0, 'sessões encontradas');
+      console.log('🔍 Sessões individuais encontradas:', normalSessions?.length || 0);
 
       // Se não encontrar com o ID atual, buscar por nome do usuário
-      if (!data || data.length === 0) {
+      if (!normalSessions || normalSessions.length === 0) {
         console.log('🔄 Não encontrou com ID atual, buscando por nome...');
         const currentUser = await this.getCurrentUser();
         const userName = currentUser?.user_metadata?.name || currentUser?.email;
@@ -266,30 +263,64 @@ export class SupabaseService {
           
           if (!nameError && nameData) {
             console.log('✅ Encontrou sessões por nome:', nameData.length);
-            data = nameData;
-            error = nameError;
+            normalSessions = nameData;
+            normalError = nameError;
           }
         }
       }
 
-      // REMOVIDO: Fallback perigoso que causava vazamento de dados
-      // Não buscar todas as sessões - isso é um vazamento de dados!
+      // Buscar sessões de classe
+      const { data: classSessions, error: classError } = await supabase
+        .from('class_quiz_sessions')
+        .select(`
+          *,
+          classes!inner(id, name)
+        `)
+        .eq('student_id', studentId)
+        .order('created_at', { ascending: false });
 
-      // Log final para debug
-      console.log('🔍 Resultado final da busca:');
-      console.log('  - Dados encontrados:', data?.length || 0);
-      console.log('  - Erro:', error);
-      if (data && data.length > 0) {
-        console.log('  - Primeira sessão:', data[0]);
+      console.log('🔍 Sessões de classe encontradas:', classSessions?.length || 0);
+
+      // Converter sessões de classe para o formato padrão
+      const convertedClassSessions: StudentSession[] = (classSessions || []).map(session => ({
+        id: session.id.toString(),
+        student_id: session.student_id,
+        student_name: session.student_name,
+        topic: session.topic,
+        start_time: session.start_time,
+        end_time: session.end_time,
+        total_questions: session.total_questions,
+        correct_answers: session.correct_answers,
+        score: session.score,
+        proficiency_level: session.proficiency_level,
+        questions: session.questions || [],
+        created_at: session.created_at,
+        completed_at: session.end_time,
+        time_taken: session.end_time && session.start_time ?
+          new Date(session.end_time).getTime() - new Date(session.start_time).getTime() :
+          0,
+        difficulty: 'medium', // Default value
+        class_name: session.classes?.name
+      }));
+
+      // Combinar todas as sessões
+      const allSessions = [
+        ...(normalSessions || []),
+        ...convertedClassSessions
+      ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      console.log('📊 Total de sessões encontradas:', allSessions.length);
+      console.log('  - Sessões individuais:', normalSessions?.length || 0);
+      console.log('  - Sessões de classe:', classSessions?.length || 0);
+
+      if (normalError) {
+        console.error('❌ Erro ao buscar sessões individuais:', normalError);
+      }
+      if (classError) {
+        console.error('❌ Erro ao buscar sessões de classe:', classError);
       }
 
-      if (error) {
-        console.error('❌ Erro ao buscar sessões:', error);
-        throw new Error(`Erro ao buscar sessões: ${error.message}`);
-      }
-
-      console.log('📊 Sessões encontradas para este aluno:', data?.length || 0, data);
-      return data || [];
+      return allSessions;
       
     } catch (error) {
       console.error('❌ Erro geral em getStudentSessions:', error);
@@ -1445,5 +1476,95 @@ export class SupabaseService {
       result += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     return result;
+  }
+
+  // ===== CONFIGURAÇÕES DE LIMITE DE QUESTÕES =====
+
+  // Verificar se deve gerar novas questões para um tópico
+  static async shouldGenerateNewQuestions(topic: string, difficulty?: string): Promise<boolean> {
+    try {
+      const { data, error } = await supabase.rpc('should_generate_new_questions', {
+        p_topic: topic,
+        p_difficulty: difficulty || null
+      });
+
+      if (error) {
+        console.warn('Erro ao verificar limite de questões:', error);
+        // Em caso de erro, sempre gerar novas questões
+        return true;
+      }
+
+      return data || true;
+    } catch (error) {
+      console.warn('Erro ao verificar limite de questões:', error);
+      return true;
+    }
+  }
+
+  // Obter configurações atuais de limite de questões
+  static async getQuestionLimits(): Promise<{ data: any; error: any }> {
+    try {
+      const { data, error } = await supabase.rpc('get_question_limits');
+
+      if (error) {
+        console.error('Erro ao buscar configurações de limite:', error);
+        return { data: null, error };
+      }
+
+      return { data, error: null };
+    } catch (error) {
+      console.error('Erro ao buscar configurações de limite:', error);
+      return { data: null, error };
+    }
+  }
+
+  // Atualizar configurações de limite de questões
+  static async updateQuestionLimits(config: {
+    enabled: boolean;
+    reuse_existing: boolean;
+    default_limit: number;
+    topic_limits?: Record<string, number>;
+  }): Promise<{ data: boolean; error: any }> {
+    try {
+      const { data, error } = await supabase.rpc('update_question_limits', {
+        p_config: config
+      });
+
+      if (error) {
+        console.error('Erro ao atualizar configurações de limite:', error);
+        return { data: false, error };
+      }
+
+      return { data: data || false, error: null };
+    } catch (error) {
+      console.error('Erro ao atualizar configurações de limite:', error);
+      return { data: false, error };
+    }
+  }
+
+  // Contar questões existentes para um tópico
+  static async countQuestionsForTopic(topic: string, difficulty?: string): Promise<{ data: number; error: any }> {
+    try {
+      let query = supabase
+        .from('question_bank')
+        .select('id', { count: 'exact' })
+        .eq('topic', topic);
+
+      if (difficulty) {
+        query = query.eq('difficulty', difficulty);
+      }
+
+      const { count, error } = await query;
+
+      if (error) {
+        console.error('Erro ao contar questões do tópico:', error);
+        return { data: 0, error };
+      }
+
+      return { data: count || 0, error: null };
+    } catch (error) {
+      console.error('Erro ao contar questões do tópico:', error);
+      return { data: 0, error };
+    }
   }
 }

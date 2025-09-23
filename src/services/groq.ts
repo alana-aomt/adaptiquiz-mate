@@ -21,12 +21,9 @@ export class GroqService {
     count: number,
     difficulty: 'easy' | 'medium' | 'hard'
   ): Promise<Question[]> {
-    const prompt = this.createPrompt(topic, count, difficulty);
-
-    console.log('🔄 Gerando questões com GROQ para:', { topic, count, difficulty, model: this.model });
-    console.log('🔑 API Key presente:', !!this.apiKey);
-
     try {
+      const prompt = this.createPrompt(topic, count, difficulty);
+      
       const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -37,50 +34,57 @@ export class GroqService {
           model: this.model,
           messages: [
             {
-              role: 'system',
-              content: 'Você é um especialista em criar questões de múltipla escolha educacionais. Sempre responda em português e no formato JSON exato solicitado.'
+              role: "system",
+              content: "Você é um especialista em educação que cria questões de múltipla escolha de alta qualidade. Sempre responda apenas com JSON válido."
             },
             {
-              role: 'user',
+              role: "user",
               content: prompt
             }
           ],
           temperature: 0.7,
-          max_tokens: 2000,
-        }),
+          max_tokens: 2000
+        })
       });
 
-      console.log('📊 Status da resposta GROQ:', response.status);
-      console.log('📊 Headers:', Object.fromEntries(response.headers.entries()));
-
       if (!response.ok) {
-        const errorText = await response.text();
-        console.error('❌ Erro na API GROQ:', errorText);
-        throw new Error(`Erro na API GROQ: ${response.status} ${response.statusText} - ${errorText}`);
+        throw new Error(`Erro na API Groq: ${response.status} ${response.statusText}`);
       }
 
       const data = await response.json();
-      console.log('✅ Dados recebidos do GROQ:', data);
+      const content = data.choices[0]?.message?.content;
+      
+      if (!content) {
+        throw new Error('Resposta vazia da API');
+      }
 
-      const content = data.choices[0].message.content;
-      console.log('📝 Conteúdo da resposta:', content);
+      // Tentar extrair JSON da resposta
+      let jsonMatch = content.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        throw new Error('Formato de resposta inválido - JSON não encontrado');
+      }
 
-      // Parse do JSON retornado
-      const questionsData = JSON.parse(content);
-      console.log('📋 Questões parseadas:', questionsData);
+      const parsed = JSON.parse(jsonMatch[0]);
+      
+      if (!parsed.questions || !Array.isArray(parsed.questions)) {
+        throw new Error('Formato de resposta inválido - array de questões não encontrado');
+      }
 
-      return questionsData.questions.map((q: any, index: number) => ({
-        id: index + 1,
-        question: q.question,
-        options: q.options,
-        correctAnswer: q.correctAnswer,
-        difficulty: q.difficulty,
-        explanation: q.explanation
+      // Adicionar IDs únicos e validar estrutura
+      const questions: Question[] = parsed.questions.map((q: any, index: number) => ({
+        id: Date.now() + index,
+        question: q.question || '',
+        options: q.options || [],
+        correctAnswer: q.correctAnswer || 0,
+        difficulty: q.difficulty || difficulty,
+        explanation: q.explanation || ''
       }));
 
-    } catch (error) {
-      console.error('❌ Erro ao gerar questões com GROQ:', error);
-      throw new Error(`Falha ao gerar questões com GROQ: ${error.message}`);
+      return questions;
+
+    } catch (error: any) {
+      console.error('Erro ao gerar questões:', error);
+      throw new Error(`Falha ao gerar questões: ${error.message}`);
     }
   }
 
@@ -108,7 +112,7 @@ IMPORTANTE: Responda APENAS com um JSON válido no seguinte formato:
       ],
       "correctAnswer": 2,
       "difficulty": "${difficulty}",
-      "explanation": "Explicação detalhada de por que a resposta está correta."
+      "explanation": "Explicação detalhada de por que a resposta está correta e as outras estão incorretas."
     }
   ]
 }
@@ -117,7 +121,10 @@ REGRAS:
 - Todas as questões devem ser em português
 - Cada questão deve ter exatamente 4 alternativas
 - O campo "correctAnswer" deve ser o índice (0-3) da resposta correta
-- A explicação deve ser clara e educativa
+- A explicação deve ser clara, educativa e incluir:
+  * Por que a resposta correta está certa
+  * Por que as outras alternativas estão incorretas
+  * Contexto adicional relevante para o aprendizado
 - As questões devem ser relevantes e precisas sobre o tópico
 - Varie os tipos de questão (definição, aplicação, análise)
 - NÃO inclua texto adicional fora do JSON
@@ -129,7 +136,7 @@ REGRAS:
     difficulty: 'easy' | 'medium' | 'hard',
     previousAnswers: Array<{ correct: boolean; difficulty: string }>
   ): Promise<Question> {
-    // Contexto das respostas anteriores para melhor adaptação
+    
     const recentPerformance = previousAnswers.slice(-3);
     const correctCount = recentPerformance.filter(a => a.correct).length;
 

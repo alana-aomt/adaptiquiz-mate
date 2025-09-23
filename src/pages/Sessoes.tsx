@@ -127,6 +127,9 @@ export const Sessoes = () => {
   });
 
   const uniqueTopics = [...new Set(sessions.map(s => s.topic))];
+  console.log('🔍 Tópicos únicos encontrados:', uniqueTopics);
+  console.log('🔍 Total de sessões:', sessions.length);
+  console.log('🔍 Sessões com tópicos:', sessions.map(s => ({ id: s.id, topic: s.topic })));
 
   const exportSessions = () => {
     const csvContent = [
@@ -349,28 +352,36 @@ export const Sessoes = () => {
 
             <div className="text-center">
               <div className="text-2xl font-bold text-green-600">
-                {Math.round(
-                  filteredSessions.reduce((acc, s) => acc + s.score, 0) / filteredSessions.length
-                )}%
+                {(() => {
+                  if (filteredSessions.length === 0) return '0%';
+                  const avgScore = filteredSessions.reduce((acc, s) => acc + (s.score || 0), 0) / filteredSessions.length;
+                  return Math.round(avgScore) + '%';
+                })()}
               </div>
               <div className="text-sm text-gray-600">Pontuação Média</div>
             </div>
 
             <div className="text-center">
               <div className="text-2xl font-bold text-purple-600">
-                {Math.round(
-                  filteredSessions.reduce((acc, s) => acc + s.time_taken, 0) / filteredSessions.length / 1000 / 60
-                )}min
+                {(() => {
+                  const validSessions = filteredSessions.filter(s => s.time_taken && s.time_taken > 0);
+                  if (validSessions.length === 0) return '0min';
+                  const avgTimeMs = validSessions.reduce((acc, s) => acc + (s.time_taken || 0), 0) / validSessions.length;
+                  return Math.round(avgTimeMs / 1000 / 60) + 'min';
+                })()}
               </div>
               <div className="text-sm text-gray-600">Tempo Médio</div>
             </div>
 
             <div className="text-center">
               <div className="text-2xl font-bold text-orange-600">
-                {Math.round(
-                  (filteredSessions.reduce((acc, s) => acc + s.correct_answers, 0) /
-                  filteredSessions.reduce((acc, s) => acc + s.total_questions, 0)) * 100
-                )}%
+                {(() => {
+                  if (filteredSessions.length === 0) return '0%';
+                  const totalCorrect = filteredSessions.reduce((acc, s) => acc + (s.correct_answers || 0), 0);
+                  const totalQuestions = filteredSessions.reduce((acc, s) => acc + (s.total_questions || 0), 0);
+                  if (totalQuestions === 0) return '0%';
+                  return Math.round((totalCorrect / totalQuestions) * 100) + '%';
+                })()}
               </div>
               <div className="text-sm text-gray-600">Taxa de Acerto</div>
             </div>
