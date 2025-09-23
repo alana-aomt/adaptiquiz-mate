@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useToast } from "@/hooks/use-toast";
 import { SupabaseService, PreConfiguredQuiz, Class } from "@/services/supabase";
 import { QuizResultsModal } from "@/components/QuizResultsModal";
+import { ModelSelector } from "@/components/ModelSelector";
+import { type AIProvider } from "@/services/aiService";
 import {
   PlayCircle,
   Plus,
@@ -39,7 +41,8 @@ export const Quizzes = () => {
     difficulty: "medium" as "easy" | "medium" | "hard",
     classId: "",
     timeLimit: 15,
-    maxAttempts: 1
+    maxAttempts: 1,
+    aiProvider: undefined as AIProvider | undefined
   });
   const [editQuiz, setEditQuiz] = useState({
     topic: "",
@@ -48,7 +51,8 @@ export const Quizzes = () => {
     classId: "",
     timeLimit: 15,
     maxAttempts: 1,
-    status: "draft" as "draft" | "scheduled" | "active" | "completed" | "cancelled"
+    status: "draft" as "draft" | "scheduled" | "active" | "completed" | "cancelled",
+    aiProvider: undefined as AIProvider | undefined
   });
   const { toast } = useToast();
 
@@ -137,7 +141,8 @@ export const Quizzes = () => {
         difficulty: "medium",
         classId: "",
         timeLimit: 15,
-        maxAttempts: 1
+        maxAttempts: 1,
+        aiProvider: undefined
       });
       setIsCreateDialogOpen(false);
       loadData();
@@ -191,7 +196,8 @@ export const Quizzes = () => {
       classId: quiz.class_id?.toString() || "",
       timeLimit: quiz.time_limit_minutes || 15,
       maxAttempts: quiz.max_attempts || 1,
-      status: quiz.status || "draft"
+      status: quiz.status || "draft",
+      aiProvider: (quiz as any).ai_provider || undefined
     });
     setIsEditDialogOpen(true);
   };
@@ -292,9 +298,7 @@ export const Quizzes = () => {
         title: editQuiz.topic, // using topic as title
         question_count: editQuiz.questionCount,
         difficulty: editQuiz.difficulty,
-        time_limit_minutes: editQuiz.timeLimit,
         max_attempts: editQuiz.maxAttempts,
-        class_id: parseInt(editQuiz.classId),
         status: editQuiz.status
       });
 
@@ -314,7 +318,8 @@ export const Quizzes = () => {
           classId: "",
           timeLimit: 15,
           maxAttempts: 1,
-          status: "draft"
+          status: "draft",
+          aiProvider: undefined
         });
       setEditingQuiz(null);
       setIsEditDialogOpen(false);
@@ -458,6 +463,12 @@ export const Quizzes = () => {
                   </div>
                 </div>
 
+                {/* Model Selector */}
+                <ModelSelector
+                  selectedProvider={newQuiz.aiProvider}
+                  onProviderChange={(provider) => setNewQuiz({...newQuiz, aiProvider: provider})}
+                />
+
                 <div className="flex justify-end space-x-2">
                   <Button
                     variant="outline"
@@ -596,6 +607,12 @@ export const Quizzes = () => {
                     </SelectContent>
                   </Select>
                 </div>
+
+                {/* Model Selector */}
+                <ModelSelector
+                  selectedProvider={editQuiz.aiProvider}
+                  onProviderChange={(provider) => setEditQuiz({...editQuiz, aiProvider: provider})}
+                />
 
                 <div className="flex justify-end space-x-2">
                   <Button

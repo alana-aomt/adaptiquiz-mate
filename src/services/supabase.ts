@@ -822,7 +822,6 @@ export class SupabaseService {
         difficulty,
         is_active: true,
         max_attempts: maxAttempts,
-        time_limit_minutes: timeLimitMinutes,
         start_date: startDate,
         end_date: endDate,
         status

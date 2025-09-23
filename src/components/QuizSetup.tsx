@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Brain, Settings, Sparkles, User, BarChart3 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ModelSelector } from "./ModelSelector";
+import { type AIProvider } from "@/services/aiService";
 
 interface QuizSetupProps {
   onStartQuiz: (config: {
@@ -15,6 +17,7 @@ interface QuizSetupProps {
     difficulty: string;
     studentName: string;
     studentId: string;
+    aiProvider?: AIProvider;
   }) => void;
 }
 
@@ -24,6 +27,7 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
   const [difficulty, setDifficulty] = useState("medium");
   const [studentName, setStudentName] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [selectedProvider, setSelectedProvider] = useState<AIProvider | undefined>();
 
   const handleStart = () => {
     if (!topic.trim() || !studentName.trim()) {
@@ -36,6 +40,7 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
       difficulty,
       studentName: studentName.trim(),
       studentId: studentId.trim() || `student_${Date.now()}`,
+      aiProvider: selectedProvider,
     });
   };
 
@@ -135,6 +140,12 @@ export const QuizSetup = ({ onStartQuiz }: QuizSetupProps) => {
                   </Select>
                 </div>
               </div>
+
+              {/* Model Selector */}
+              <ModelSelector
+                selectedProvider={selectedProvider}
+                onProviderChange={setSelectedProvider}
+              />
 
             </div>
 

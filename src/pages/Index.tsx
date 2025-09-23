@@ -2,6 +2,7 @@ import { useState } from "react";
 import { QuizSetup } from "@/components/QuizSetup";
 import { Quiz } from "@/components/Quiz";
 import { QuizResults } from "@/components/QuizResults";
+import { type AIProvider } from "@/services/aiService";
 
 type AppState = 'setup' | 'quiz' | 'results';
 
@@ -11,6 +12,7 @@ interface QuizConfig {
   difficulty: string;
   studentName: string;
   studentId: string;
+  aiProvider?: AIProvider;
 }
 
 interface QuizResults {
@@ -61,6 +63,7 @@ const Index = () => {
         studentName={quizConfig.studentName}
         studentId={quizConfig.studentId}
         onComplete={handleQuizComplete}
+        aiProvider={quizConfig.aiProvider}
       />
     );
   }

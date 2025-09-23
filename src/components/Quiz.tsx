@@ -5,7 +5,7 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, XCircle, Brain, Clock, TrendingUp, TrendingDown, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { createOpenAIService } from "@/services/openai";
+import { createAIService, type AIProvider } from "@/services/aiService";
 import { SupabaseService } from "@/services/supabase";
 
 interface Question {
@@ -27,6 +27,7 @@ interface QuizProps {
   isPreConfigured?: boolean;
   quizId?: number;
   classId?: number;
+  aiProvider?: AIProvider;
 }
 
 interface QuizResults {
@@ -43,7 +44,45 @@ interface QuizResults {
   }>;
 }
 
-export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, studentId, onComplete, isPreConfigured = false, quizId, classId }: QuizProps) => {
+// Função para calcular similaridade entre duas strings
+const calculateSimilarity = (str1: string, str2: string): number => {
+  const longer = str1.length > str2.length ? str1 : str2;
+  const shorter = str1.length > str2.length ? str2 : str1;
+
+  if (longer.length === 0) {
+    return 1.0;
+  }
+
+  const editDistance = levenshteinDistance(longer, shorter);
+  return (longer.length - editDistance) / longer.length;
+};
+
+// Função para calcular distância de Levenshtein
+const levenshteinDistance = (str1: string, str2: string): number => {
+  const matrix = [];
+  for (let i = 0; i <= str2.length; i++) {
+    matrix[i] = [i];
+  }
+  for (let j = 0; j <= str1.length; j++) {
+    matrix[0][j] = j;
+  }
+  for (let i = 1; i <= str2.length; i++) {
+    for (let j = 1; j <= str1.length; j++) {
+      if (str2.charAt(i - 1) === str1.charAt(j - 1)) {
+        matrix[i][j] = matrix[i - 1][j - 1];
+      } else {
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j - 1] + 1,
+          matrix[i][j - 1] + 1,
+          matrix[i - 1][j] + 1
+        );
+      }
+    }
+  }
+  return matrix[str2.length][str1.length];
+};
+
+export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, studentId, onComplete, isPreConfigured = false, quizId, classId, aiProvider }: QuizProps) => {
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
@@ -60,15 +99,15 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
   const [questionStartTime, setQuestionStartTime] = useState(Date.now());
   const [sessionStartTime] = useState(new Date().toISOString());
   const [nextQuestionId, setNextQuestionId] = useState(1);
-  const [openAIService] = useState(() => {
-    const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
-    console.log('🔑 Verificando chave API OpenAI:', !!apiKey);
-    if (!apiKey) {
-      throw new Error('VITE_OPENAI_API_KEY não encontrada no arquivo .env');
+  const [aiService] = useState(() => {
+    try {
+      const service = createAIService(aiProvider);
+      console.log('✅ Serviço de IA criado:', service.getProvider());
+      return service;
+    } catch (error) {
+      console.error('❌ Erro ao criar serviço de IA:', error);
+      throw error;
     }
-    const service = createOpenAIService(apiKey);
-    console.log('✅ Serviço OpenAI criado:', !!service);
-    return service;
   });
   const [error, setError] = useState<string | null>(null);
   const [canContinue, setCanContinue] = useState(false);
@@ -107,17 +146,17 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
       }
       
       if (!data?.questions || data.questions.length === 0) {
-        console.log('📝 Nenhuma questão encontrada no banco. Gerando novas questões via OpenAI...');
-        
+        console.log('📝 Nenhuma questão encontrada no banco. Gerando novas questões via IA...');
+
         try {
-          // Se não há questões no banco, gerar via OpenAI
-          const generatedQuestions = await openAIService.generateQuestions(
-            topic, 
+          // Se não há questões no banco, gerar via IA
+          const generatedQuestions = await aiService.generateQuestions(
+            topic,
             questionCount,
             initialDifficulty as any
           );
-          
-          console.log('✅ Questões geradas via OpenAI:', generatedQuestions.length);
+
+          console.log('✅ Questões geradas via IA:', generatedQuestions.length);
           
           // Salvar as questões geradas no banco de dados
           const { SupabaseService } = await import('@/services/supabase');
@@ -166,15 +205,15 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           setLoading(false);
           return;
           
-        } catch (openAIError) {
-          console.error('❌ Erro ao gerar questões via OpenAI:', openAIError);
-          
+        } catch (aiError) {
+          console.error('❌ Erro ao gerar questões via IA:', aiError);
+
           // Se falhar na geração, mostrar erro específico
-          setError(`Erro ao gerar questões: ${openAIError.message}`);
-          
+          setError(`Erro ao gerar questões: ${aiError.message}`);
+
           toast({
             title: "Erro ao gerar questões",
-            description: `Não foi possível gerar questões via OpenAI: ${openAIError.message}`,
+            description: `Não foi possível gerar questões via IA: ${aiError.message}`,
             variant: "destructive"
           });
           
@@ -225,9 +264,11 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
     setError(null);
     
     try {
-      const generatedQuestions = await openAIService.generateQuestions(
-        topic, 
-        Math.min(questionCount, 3), // Gerar primeiras 3 questões
+      // Gerar questões suficientes para o quiz ou pelo menos 5
+      const questionsToGenerate = Math.min(questionCount, 5);
+      const generatedQuestions = await aiService.generateQuestions(
+        topic,
+        questionsToGenerate,
         currentDifficulty
       );
       
@@ -281,66 +322,109 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
   };
 
   const generateNextQuestion = async (difficulty: 'easy' | 'medium' | 'hard') => {
-    try {
-      const newQuestion = await openAIService.generateAdaptiveQuestion(
-        topic,
-        difficulty,
-        answers.map(a => ({ correct: a.correct, difficulty: a.difficulty }))
-      );
-      
-      // Salvar questão no banco de dados
-      const { SupabaseService } = await import('@/services/supabase');
-      const questionToSave = {
-        topic: topic,
-        question: newQuestion.question,
-        options: newQuestion.options,
-        correct_answer: newQuestion.correct_answer,
-        difficulty: newQuestion.difficulty,
-        explanation: newQuestion.explanation || ''
-      };
-      
-      const { error: saveError } = await SupabaseService.saveQuestionToDatabase(questionToSave);
-      
-      if (saveError) {
-        console.warn('Erro ao salvar questão no banco:', saveError);
-      } else {
-        console.log('Questão adicional salva no banco de dados');
+    const maxAttempts = 3; // Máximo de tentativas para gerar questão única
+    let attempts = 0;
+
+    while (attempts < maxAttempts) {
+      try {
+        attempts++;
+
+        // Criar contexto com questões já usadas
+        const usedQuestions = questions.map(q => q.question);
+        const contextPrompt = usedQuestions.length > 0
+          ? `\n\nIMPORTANTE: NÃO repita nenhuma dessas questões já utilizadas:\n${usedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nCrie uma questão COMPLETAMENTE DIFERENTE das listadas acima.`
+          : '';
+
+        console.log(`🔍 Tentativa ${attempts}: Gerando questão para "${topic}"`);
+        console.log(`📋 ${usedQuestions.length} questões já utilizadas`);
+
+        const newQuestion = await aiService.generateAdaptiveQuestion(
+          topic + contextPrompt,
+          difficulty,
+          answers.map(a => ({ correct: a.correct, difficulty: a.difficulty }))
+        );
+
+        console.log(`✨ Nova questão gerada: "${newQuestion.question.substring(0, 50)}..."`);
+        console.log(`🔍 ID gerado: ${newQuestion.id || 'sem ID'}`);
+        console.log(`🔍 correctAnswer: ${newQuestion.correctAnswer}`);
+
+        // Verificar se a questão já foi usada (comparação de similaridade básica)
+        const questionExists = questions.some(existingQ => {
+          const similarity = calculateSimilarity(existingQ.question.toLowerCase(), newQuestion.question.toLowerCase());
+          console.log(`🔍 Comparando: "${existingQ.question.substring(0, 30)}..." vs "${newQuestion.question.substring(0, 30)}..." = ${(similarity * 100).toFixed(1)}%`);
+          return similarity > 0.7; // 70% de similaridade considera como duplicada
+        });
+
+        console.log(`❓ Questão já existe? ${questionExists}`);
+
+        if (!questionExists) {
+          // Questão é única, prosseguir
+          // Salvar questão no banco de dados
+          const { SupabaseService } = await import('@/services/supabase');
+          const questionToSave = {
+            topic: topic,
+            question: newQuestion.question,
+            options: newQuestion.options,
+            correct_answer: newQuestion.correctAnswer,
+            difficulty: newQuestion.difficulty,
+            explanation: newQuestion.explanation || ''
+          };
+
+          const { error: saveError } = await SupabaseService.saveQuestionToDatabase(questionToSave);
+
+          if (saveError) {
+            console.warn('Erro ao salvar questão no banco:', saveError);
+          } else {
+            console.log('Questão única salva no banco de dados');
+          }
+
+          // Atribuir ID sequencial
+          const questionWithId = {
+            ...newQuestion,
+            id: nextQuestionId
+          };
+
+          setQuestions(prev => [...prev, questionWithId]);
+          setNextQuestionId(prev => prev + 1);
+          return; // Questão gerada com sucesso
+        } else {
+          console.log(`Tentativa ${attempts}: Questão similar detectada, tentando novamente...`);
+        }
+      } catch (error: any) {
+        console.error(`Erro na tentativa ${attempts}:`, error);
+        if (attempts === maxAttempts) {
+          throw error; // Re-throw error na última tentativa
+        }
       }
-      
-      // Atribuir ID sequencial
-      const questionWithId = {
-        ...newQuestion,
-        id: nextQuestionId
-      };
-      
-      setQuestions(prev => [...prev, questionWithId]);
-      setNextQuestionId(prev => prev + 1);
-      
-    } catch (error: any) {
-      toast({
-        title: "Erro ao gerar próxima questão",
-        description: "Usando questão de backup",
-        variant: "destructive"
-      });
-      
-      // Questão de backup em caso de erro
-      const backupQuestion: Question = {
-        id: nextQuestionId,
-        question: `Questão sobre ${topic} (Questão de backup - nível ${difficulty})`,
-        options: [
-          "Esta é uma questão de backup gerada automaticamente",
-          "Opção B de backup",
-          "Opção C de backup", 
-          "Opção D de backup"
-        ],
-        correctAnswer: 0,
-        difficulty,
-        explanation: "Esta é uma questão de backup devido a um erro na geração automática."
-      };
-      
-      setQuestions(prev => [...prev, backupQuestion]);
-      setNextQuestionId(prev => prev + 1);
     }
+
+    // Se não conseguiu gerar questão única após todas as tentativas
+    console.warn('Não foi possível gerar questão única após tentativas. Usando questão de backup.');
+
+    toast({
+      title: "Aviso",
+      description: "Gerando questão de backup devido à dificuldade de criar conteúdo único",
+      variant: "default"
+    });
+
+    // Questão de backup com timestamp para garantir unicidade
+    const timestamp = Date.now();
+    const backupQuestion: Question = {
+      id: nextQuestionId,
+      question: `Questão sobre ${topic} - Questão ${timestamp} (nível ${difficulty === 'easy' ? 'fácil' : difficulty === 'medium' ? 'médio' : 'difícil'})`,
+      options: [
+        `Esta questão foi gerada como backup para ${topic}`,
+        "Opção de fallback B",
+        "Opção de fallback C",
+        "Opção de fallback D"
+      ],
+      correctAnswer: 0,
+      difficulty,
+      explanation: `Esta é uma questão de backup gerada automaticamente para ${topic}. Em caso de problemas na geração de IA, questões de backup são utilizadas para manter a continuidade do quiz.`
+    };
+
+    setQuestions(prev => [...prev, backupQuestion]);
+    setNextQuestionId(prev => prev + 1);
   };
 
   const adaptDifficulty = (): 'easy' | 'medium' | 'hard' => {
