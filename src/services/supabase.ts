@@ -1556,7 +1556,9 @@ export class SupabaseService {
 
       // PRIMEIRO: Tentar buscar em class_quiz_sessions (sessões de turma)
       // Buscar todas as turmas onde o usuário é professor OU aluno
-      const { data: userClasses, error: classesError } = await supabase
+      
+      // 1. Buscar turmas onde o usuário é aluno
+      const { data: userClassesAsStudent, error: studentClassesError } = await supabase
         .from('class_members')
         .select(`
           class_id,
@@ -1564,15 +1566,33 @@ export class SupabaseService {
         `)
         .eq('student_id', user.user.id);
 
-      if (classesError) {
-        console.error('❌ Erro ao buscar turmas do usuário:', classesError);
+      // 2. Buscar turmas onde o usuário é professor
+      const { data: userClassesAsTeacher, error: teacherClassesError } = await supabase
+        .from('classes')
+        .select('id, name, teacher_id')
+        .eq('teacher_id', user.user.id);
+
+      if (studentClassesError) {
+        console.error('❌ Erro ao buscar turmas como aluno:', studentClassesError);
+      }
+      if (teacherClassesError) {
+        console.error('❌ Erro ao buscar turmas como professor:', teacherClassesError);
       }
 
-      const classIds = userClasses?.map(uc => uc.class_id) || [];
+      // Combinar IDs de turmas (como aluno + como professor)
+      const studentClassIds = userClassesAsStudent?.map(uc => uc.class_id) || [];
+      const teacherClassIds = userClassesAsTeacher?.map(uc => uc.id) || [];
+      const allClassIds = [...new Set([...studentClassIds, ...teacherClassIds])];
+
+      debugLog.log('🔍 Turmas do usuário:', {
+        comoAluno: studentClassIds,
+        comoProfessor: teacherClassIds,
+        todas: allClassIds
+      });
 
       // Buscar sessões de turma onde o usuário participa
-      if (classIds.length > 0) {
-        debugLog.log('🔍 Buscando em class_quiz_sessions para turmas:', classIds);
+      if (allClassIds.length > 0) {
+        debugLog.log('🔍 Buscando em class_quiz_sessions para turmas:', allClassIds);
         const { data: classSession, error: classError } = await supabase
           .from('class_quiz_sessions')
           .select(`
@@ -1581,7 +1601,7 @@ export class SupabaseService {
             pre_configured_quizzes!inner(topic)
           `)
           .eq('id', numericSessionId)
-          .in('class_id', classIds)
+          .in('class_id', allClassIds)
           .single();
 
         if (!classError && classSession) {
@@ -1619,21 +1639,45 @@ export class SupabaseService {
         
         // Verificar se o usuário tem permissão
         if (sessionExists.student_id === user.user.id) {
-          // Buscar dados completos da sessão
-          const { data: session, error } = await supabase
-            .from('quiz_sessions')
-            .select('*')
-            .eq('id', numericSessionId)
-            .single();
-
-          if (!error && session) {
-            debugLog.log('✅ Sessão encontrada em quiz_sessions:', session.id);
-            return { data: session, error: null };
-          } else {
-            debugLog.log('❌ Erro ao buscar dados completos:', error?.message);
-          }
+          // Usuário é o dono da sessão
+          debugLog.log('✅ Usuário é o dono da sessão');
         } else {
-          debugLog.log('❌ Usuário não tem permissão para acessar esta sessão');
+          // Verificar se o usuário é professor de alguma turma do aluno
+          const { data: studentClasses, error: studentClassesError } = await supabase
+            .from('class_members')
+            .select(`
+              class_id,
+              classes!inner(id, name, teacher_id)
+            `)
+            .eq('student_id', sessionExists.student_id);
+
+          if (studentClassesError) {
+            debugLog.log('❌ Erro ao buscar turmas do aluno:', studentClassesError);
+          }
+
+          const studentClassIds = studentClasses?.map(sc => sc.class_id) || [];
+          const hasPermission = allClassIds.some(classId => studentClassIds.includes(classId));
+          
+          if (!hasPermission) {
+            debugLog.log('❌ Usuário não tem permissão para acessar esta sessão');
+            return { data: null, error: { message: 'Sessão não encontrada ou sem permissão para acesso' } };
+          } else {
+            debugLog.log('✅ Usuário tem permissão como professor da turma');
+          }
+        }
+
+        // Buscar dados completos da sessão
+        const { data: session, error } = await supabase
+          .from('quiz_sessions')
+          .select('*')
+          .eq('id', numericSessionId)
+          .single();
+
+        if (!error && session) {
+          debugLog.log('✅ Sessão encontrada em quiz_sessions:', session.id);
+          return { data: session, error: null };
+        } else {
+          debugLog.log('❌ Erro ao buscar dados completos:', error?.message);
         }
       }
 
