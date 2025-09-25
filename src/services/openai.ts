@@ -1,3 +1,6 @@
+import OpenAI from 'openai';
+import { debugLog } from '@/utils/debug';
+
 interface Question {
   id: number;
   question: string;
@@ -13,7 +16,10 @@ export class OpenAIService {
 
   constructor(apiKey: string) {
     this.apiKey = apiKey;
-    this.client = new OpenAI({ apiKey });
+    this.client = new OpenAI({
+      apiKey,
+      dangerouslyAllowBrowser: true
+    });
   }
 
   async generateQuestions(
@@ -24,8 +30,11 @@ export class OpenAIService {
     try {
       const prompt = this.createPrompt(topic, count, difficulty);
       
+      const model = import.meta.env.VITE_OPENAI_MODEL || "gpt-4o-mini";
+      debugLog.log('🤖 Usando modelo OpenAI:', model);
+      
       const response = await this.client.chat.completions.create({
-        model: "gpt-3.5-turbo",
+        model: model,
         messages: [
           {
             role: "system",
@@ -45,20 +54,43 @@ export class OpenAIService {
         throw new Error('Resposta vazia da API');
       }
 
-      // Tentar extrair JSON da resposta
-      let jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
+      debugLog.log('🔍 Conteúdo da resposta da IA:', content);
+      debugLog.log('📏 Tamanho da resposta:', content.length);
+
+      // Tentar extrair JSON da resposta de forma mais robusta
+      let jsonString = this.extractJSONFromContent(content);
+      debugLog.log('📋 JSON extraído:', jsonString);
+      
+      if (!jsonString) {
+        console.error('❌ Nenhum JSON válido encontrado na resposta');
+        debugLog.log('🔍 Primeiros 500 caracteres da resposta:', content.substring(0, 500));
         throw new Error('Formato de resposta inválido - JSON não encontrado');
       }
 
-      const parsed = JSON.parse(jsonMatch[0]);
+      const parsed = JSON.parse(jsonString);
       
       if (!parsed.questions || !Array.isArray(parsed.questions)) {
         throw new Error('Formato de resposta inválido - array de questões não encontrado');
       }
 
+      // Validar estrutura das questões
+      const validQuestions = parsed.questions.filter((q: any) => {
+        return q && 
+          typeof q.question === 'string' && 
+          q.question.trim().length > 0 &&
+          Array.isArray(q.options) && 
+          q.options.length >= 2 &&
+          typeof q.correctAnswer === 'number' &&
+          q.correctAnswer >= 0 &&
+          q.correctAnswer < q.options.length;
+      });
+
+      if (validQuestions.length === 0) {
+        throw new Error('Nenhuma questão válida encontrada na resposta');
+      }
+
       // Adicionar IDs únicos e validar estrutura
-      const questions: Question[] = parsed.questions.map((q: any, index: number) => ({
+      const questions: Question[] = validQuestions.map((q: any, index: number) => ({
         id: Date.now() + index,
         question: q.question || '',
         options: q.options || [],
@@ -144,6 +176,131 @@ REGRAS:
     
     const questions = await this.generateQuestions(topic, 1, difficulty);
     return questions[0];
+  }
+
+  private extractJSONFromContent(content: string): string | null {
+    try {
+      debugLog.log('🔍 Iniciando extração de JSON...');
+      
+      // Estratégia 1: Procurar por JSON completo entre chaves
+      const lines = content.split('\n');
+      let jsonStart = -1;
+      let jsonEnd = -1;
+      let braceCount = 0;
+      
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        
+        // Procurar por início do JSON
+        if (line.includes('{') && jsonStart === -1) {
+          jsonStart = i;
+          braceCount = (line.match(/\{/g) || []).length - (line.match(/\}/g) || []).length;
+        } else if (jsonStart !== -1) {
+          braceCount += (line.match(/\{/g) || []).length - (line.match(/\}/g) || []).length;
+          
+          if (braceCount === 0) {
+            jsonEnd = i;
+            break;
+          }
+        }
+      }
+      
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        const jsonLines = lines.slice(jsonStart, jsonEnd + 1);
+        const jsonString = jsonLines.join('\n');
+        debugLog.log('📋 JSON encontrado por análise de linhas:', jsonString.substring(0, 200) + '...');
+        
+        try {
+          JSON.parse(jsonString);
+          debugLog.log('✅ JSON válido encontrado por análise de linhas');
+          return jsonString;
+        } catch (e) {
+          console.warn('⚠️ JSON extraído não é válido, tentando outras estratégias...');
+        }
+      }
+      
+      // Estratégia 2: Procurar por JSON que contenha "questions"
+      const questionsMatch = content.match(/\{[\s\S]*?"questions"[\s\S]*?\}/);
+      if (questionsMatch) {
+        debugLog.log('📋 JSON encontrado por regex de questions:', questionsMatch[0].substring(0, 200) + '...');
+        try {
+          JSON.parse(questionsMatch[0]);
+          debugLog.log('✅ JSON válido encontrado por regex de questions');
+          return questionsMatch[0];
+        } catch (e) {
+          console.warn('⚠️ JSON do regex questions não é válido...');
+        }
+      }
+      
+      // Estratégia 3: Procurar por qualquer JSON
+      const genericMatch = content.match(/\{[\s\S]*\}/);
+      if (genericMatch) {
+        debugLog.log('📋 JSON encontrado por regex genérico:', genericMatch[0].substring(0, 200) + '...');
+        const cleanedJson = this.cleanJSONString(genericMatch[0]);
+        try {
+          JSON.parse(cleanedJson);
+          debugLog.log('✅ JSON válido encontrado após limpeza');
+          return cleanedJson;
+        } catch (e) {
+          console.warn('⚠️ JSON limpo ainda não é válido...');
+        }
+      }
+      
+      // Estratégia 4: Procurar por JSON em qualquer lugar do texto
+      const allJsonMatches = content.match(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g);
+      if (allJsonMatches) {
+        debugLog.log('📋 Múltiplos JSONs encontrados:', allJsonMatches.length);
+        for (let i = 0; i < allJsonMatches.length; i++) {
+          const match = allJsonMatches[i];
+          debugLog.log(`🔍 Testando JSON ${i + 1}:`, match.substring(0, 100) + '...');
+          try {
+            const parsed = JSON.parse(match);
+            if (parsed.questions && Array.isArray(parsed.questions)) {
+              debugLog.log('✅ JSON válido com questions encontrado!');
+              return match;
+            }
+          } catch (e) {
+            console.warn(`⚠️ JSON ${i + 1} não é válido`);
+          }
+        }
+      }
+      
+      console.error('❌ Nenhuma estratégia funcionou para extrair JSON');
+      return null;
+    } catch (error) {
+      console.error('❌ Erro ao extrair JSON:', error);
+      return null;
+    }
+  }
+
+  private cleanJSONString(jsonString: string): string {
+    try {
+      // Remover caracteres de controle e quebras de linha problemáticas
+      let cleaned = jsonString
+        .replace(/[\r\n\t]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      // Corrigir vírgulas duplas
+      cleaned = cleaned.replace(/,,+/g, ',');
+      
+      // Corrigir vírgulas antes de chaves de fechamento
+      cleaned = cleaned.replace(/,(\s*[}\]])/g, '$1');
+      
+      // Corrigir aspas não fechadas em strings
+      cleaned = cleaned.replace(/"([^"]*?)(\s*[}\]])/g, '"$1"$2');
+      
+      // Corrigir vírgulas ausentes entre propriedades
+      cleaned = cleaned.replace(/"\s*"([^"]*?)":/g, '", "$1":');
+      
+      // Corrigir vírgulas ausentes entre objetos
+      cleaned = cleaned.replace(/}\s*{/g, '}, {');
+      
+      return cleaned;
+    } catch (error) {
+      console.error('Erro ao limpar JSON:', error);
+      return jsonString;
+    }
   }
 }
 

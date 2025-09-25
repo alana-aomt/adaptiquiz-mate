@@ -7,6 +7,7 @@ import { CheckCircle2, XCircle, Brain, Clock, TrendingUp, TrendingDown, AlertCir
 import { useToast } from "@/hooks/use-toast";
 import { createAIService, type AIProvider } from "@/services/aiService";
 import { SupabaseService } from "@/services/supabase";
+import { debugLog } from "@/utils/debug";
 
 interface Question {
   id: number;
@@ -103,7 +104,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
   const [aiService] = useState(() => {
     try {
       const service = createAIService(aiProvider);
-      console.log('✅ Serviço de IA criado:', service.getProvider());
+      debugLog.log('✅ Serviço de IA criado:', service.getProvider());
       return service;
     } catch (error) {
       console.error('❌ Erro ao criar serviço de IA:', error);
@@ -115,12 +116,12 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
   const { toast } = useToast();
 
   useEffect(() => {
-    console.log('🔄 useEffect executado:', { isPreConfigured, topic, questionCount });
+    debugLog.log('🔄 useEffect executado:', { isPreConfigured, topic, questionCount });
     if (isPreConfigured) {
-      console.log('📚 Carregando questões pré-configuradas...');
+      debugLog.log('📚 Carregando questões pré-configuradas...');
       loadPreConfiguredQuestions();
     } else {
-      console.log('🤖 Gerando questões iniciais via OpenAI...');
+      debugLog.log('🤖 Gerando questões iniciais via OpenAI...');
       generateInitialQuestions();
     }
   }, [isPreConfigured]);
@@ -133,23 +134,31 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
       // Importar SupabaseService
       const { SupabaseService } = await import('@/services/supabase');
       
-      // Buscar questões do banco de dados para o tópico
-      const { data, error } = await SupabaseService.getQuestionBank({
-        topic: topic,
-        difficulty: undefined,
-        search: undefined,
-        page: 1,
-        limit: questionCount
-      });
-      
-      if (error) {
-        throw new Error(error.message || 'Erro ao carregar questões do banco de dados');
-      }
-      
-      if (!data?.questions || data.questions.length === 0) {
-        console.log('📝 Nenhuma questão encontrada no banco. Gerando novas questões via IA...');
-
-        try {
+      // Verificar a fonte das questões baseada na configuração
+      if (questionSource === 'bank') {
+        debugLog.log('📚 Buscando questões do banco de dados...');
+        
+        // Buscar questões do banco de dados para o tópico
+        const { data, error } = await SupabaseService.getQuestionBank({
+          topic: topic,
+          difficulty: undefined,
+          search: undefined,
+          page: 1,
+          limit: questionCount
+        });
+        
+        if (error) {
+          throw new Error(error.message || 'Erro ao carregar questões do banco de dados');
+        }
+        
+        if (!data?.questions || data.questions.length === 0) {
+          debugLog.log('⚠️ Nenhuma questão encontrada no banco. Gerando novas questões...');
+          toast({
+            title: "Aviso",
+            description: "Nenhuma questão encontrada no banco. Gerando novas questões via IA...",
+            variant: "destructive"
+          });
+          
           // Se não há questões no banco, gerar via IA
           const generatedQuestions = await aiService.generateQuestions(
             topic,
@@ -157,35 +166,24 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
             initialDifficulty as any
           );
 
-          console.log('✅ Questões geradas via IA:', generatedQuestions.length);
+          debugLog.log('✅ Questões geradas via IA:', generatedQuestions.length);
           
           // Salvar as questões geradas no banco de dados
-          const { SupabaseService } = await import('@/services/supabase');
           const questionsToSave = generatedQuestions.map(q => ({
             topic: topic,
             question: q.question,
             options: q.options,
-            correct_answer: q.correctAnswer, // Corrigir: OpenAI retorna correctAnswer (camelCase)
+            correct_answer: q.correctAnswer,
             difficulty: q.difficulty,
             explanation: q.explanation || ''
           }));
-          
-          console.log('📋 Dados para salvar:', questionsToSave);
-          console.log('🔍 Primeira questão detalhada:', {
-            topic: questionsToSave[0]?.topic,
-            question: questionsToSave[0]?.question,
-            options: questionsToSave[0]?.options,
-            correct_answer: questionsToSave[0]?.correct_answer,
-            difficulty: questionsToSave[0]?.difficulty,
-            explanation: questionsToSave[0]?.explanation
-          });
           
           const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
           
           if (saveError) {
             console.warn('Erro ao salvar questões no banco:', saveError);
           } else {
-            console.log('✅ Questões salvas no banco de dados:', savedQuestions?.length);
+            debugLog.log('✅ Questões salvas no banco de dados:', savedQuestions?.length);
           }
           
           // Usar as questões geradas
@@ -205,11 +203,81 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           
           setLoading(false);
           return;
+        }
+        
+        // Selecionar aleatoriamente o número de questões solicitado
+        const availableQuestions = data.questions;
+        const selectedQuestions = availableQuestions
+          .sort(() => Math.random() - 0.5)
+          .slice(0, questionCount)
+          .map((q, index) => ({
+            id: q.id,
+            question: q.question,
+            options: q.options,
+            correctAnswer: q.correct_answer,
+            difficulty: q.difficulty,
+            explanation: q.explanation || '',
+            topic: q.topic
+          }));
+        
+        setQuestions(selectedQuestions);
+        setQuestionStartTime(Date.now());
+        
+        toast({
+          title: "Questões carregadas com sucesso!",
+          description: `${selectedQuestions.length} questões sobre ${topic} foram carregadas do banco de dados.`
+        });
+        
+      } else {
+        // questionSource === 'generate' - Gerar via IA
+        debugLog.log('🤖 Gerando novas questões via IA...');
+        
+        try {
+          const generatedQuestions = await aiService.generateQuestions(
+            topic,
+            questionCount,
+            initialDifficulty as any
+          );
+
+          debugLog.log('✅ Questões geradas via IA:', generatedQuestions.length);
+          
+          // Salvar as questões geradas no banco de dados
+          const questionsToSave = generatedQuestions.map(q => ({
+            topic: topic,
+            question: q.question,
+            options: q.options,
+            correct_answer: q.correctAnswer,
+            difficulty: q.difficulty,
+            explanation: q.explanation || ''
+          }));
+          
+          debugLog.log('📋 Dados para salvar:', questionsToSave);
+          
+          const { data: savedQuestions, error: saveError } = await SupabaseService.saveQuestionsToDatabase(questionsToSave);
+          
+          if (saveError) {
+            console.warn('Erro ao salvar questões no banco:', saveError);
+          } else {
+            debugLog.log('✅ Questões salvas no banco de dados:', savedQuestions?.length);
+          }
+          
+          // Usar as questões geradas
+          const questionsWithIds = generatedQuestions.map((q, index) => ({
+            ...q,
+            id: nextQuestionId + index
+          }));
+          
+          setQuestions(questionsWithIds);
+          setNextQuestionId(nextQuestionId + generatedQuestions.length);
+          setQuestionStartTime(Date.now());
+          
+          toast({
+            title: "Questões geradas com sucesso!",
+            description: `${generatedQuestions.length} questões sobre ${topic} foram geradas via IA.`
+          });
           
         } catch (aiError) {
           console.error('❌ Erro ao gerar questões via IA:', aiError);
-
-          // Se falhar na geração, mostrar erro específico
           setError(`Erro ao gerar questões: ${aiError.message}`);
 
           toast({
@@ -217,34 +285,8 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
             description: `Não foi possível gerar questões via IA: ${aiError.message}`,
             variant: "destructive"
           });
-          
-          setLoading(false);
-          return;
         }
       }
-      
-      // Selecionar aleatoriamente o número de questões solicitado
-      const availableQuestions = data.questions;
-      const selectedQuestions = availableQuestions
-        .sort(() => Math.random() - 0.5)
-        .slice(0, questionCount)
-        .map((q, index) => ({
-          id: q.id,
-          question: q.question,
-          options: q.options,
-          correctAnswer: q.correct_answer,
-          difficulty: q.difficulty,
-          explanation: q.explanation || '',
-          topic: q.topic
-        }));
-      
-      setQuestions(selectedQuestions);
-      setQuestionStartTime(Date.now());
-      
-      toast({
-        title: "Questões carregadas com sucesso!",
-        description: `${selectedQuestions.length} questões sobre ${topic} foram carregadas do banco de dados.`
-      });
       
     } catch (error: any) {
       const errorMessage = error.message || "Erro desconhecido ao carregar questões";
@@ -270,7 +312,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
 
       // Verificar a fonte das questões
       if (questionSource === 'bank') {
-        console.log('📚 Buscando questões do banco de dados...');
+        debugLog.log('📚 Buscando questões do banco de dados...');
         
         // Buscar questões do banco
         const { data: bankQuestions, error: bankError } = await SupabaseService.getQuestionBank({
@@ -295,10 +337,10 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           questionsToUse = generatedQuestions;
         } else {
           questionsToUse = bankQuestions?.questions || [];
-          console.log(`✅ ${questionsToUse.length} questões encontradas no banco para o tópico "${topic}".`);
+          debugLog.log(`✅ ${questionsToUse.length} questões encontradas no banco para o tópico "${topic}".`);
           
           if (questionsToUse.length === 0) {
-            console.log('⚠️ Nenhuma questão encontrada no banco. Gerando novas questões...');
+            debugLog.log('⚠️ Nenhuma questão encontrada no banco. Gerando novas questões...');
             toast({
               title: "Aviso",
               description: "Nenhuma questão encontrada no banco para este tópico. Gerando novas questões...",
@@ -313,7 +355,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           }
         }
       } else {
-        console.log('🤖 Gerando novas questões via IA...');
+        debugLog.log('🤖 Gerando novas questões via IA...');
         
         // Gerar questões suficientes para o quiz ou pelo menos 5
         const questionsToGenerate = Math.min(questionCount, 5);
@@ -339,7 +381,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           console.warn('Erro ao salvar questões no banco:', saveError);
           // Continuar mesmo se não conseguir salvar
         } else {
-          console.log('Questões salvas no banco de dados:', savedQuestions?.length);
+          debugLog.log('Questões salvas no banco de dados:', savedQuestions?.length);
         }
         
         questionsToUse = generatedQuestions;
@@ -389,8 +431,8 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           ? `\n\nIMPORTANTE: NÃO repita nenhuma dessas questões já utilizadas:\n${usedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nCrie uma questão COMPLETAMENTE DIFERENTE das listadas acima.`
           : '';
 
-        console.log(`🔍 Tentativa ${attempts}: Gerando questão para "${topic}"`);
-        console.log(`📋 ${usedQuestions.length} questões já utilizadas`);
+        debugLog.log(`🔍 Tentativa ${attempts}: Gerando questão para "${topic}"`);
+        debugLog.log(`📋 ${usedQuestions.length} questões já utilizadas`);
 
         const newQuestion = await aiService.generateAdaptiveQuestion(
           topic + contextPrompt,
@@ -398,18 +440,18 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           answers.map(a => ({ correct: a.correct, difficulty: a.difficulty }))
         );
 
-        console.log(`✨ Nova questão gerada: "${newQuestion.question.substring(0, 50)}..."`);
-        console.log(`🔍 ID gerado: ${newQuestion.id || 'sem ID'}`);
-        console.log(`🔍 correctAnswer: ${newQuestion.correctAnswer}`);
+        debugLog.log(`✨ Nova questão gerada: "${newQuestion.question.substring(0, 50)}..."`);
+        debugLog.log(`🔍 ID gerado: ${newQuestion.id || 'sem ID'}`);
+        debugLog.log(`🔍 correctAnswer: ${newQuestion.correctAnswer}`);
 
         // Verificar se a questão já foi usada (comparação de similaridade básica)
         const questionExists = questions.some(existingQ => {
           const similarity = calculateSimilarity(existingQ.question.toLowerCase(), newQuestion.question.toLowerCase());
-          console.log(`🔍 Comparando: "${existingQ.question.substring(0, 30)}..." vs "${newQuestion.question.substring(0, 30)}..." = ${(similarity * 100).toFixed(1)}%`);
+          debugLog.log(`🔍 Comparando: "${existingQ.question.substring(0, 30)}..." vs "${newQuestion.question.substring(0, 30)}..." = ${(similarity * 100).toFixed(1)}%`);
           return similarity > 0.7; // 70% de similaridade considera como duplicada
         });
 
-        console.log(`❓ Questão já existe? ${questionExists}`);
+        debugLog.log(`❓ Questão já existe? ${questionExists}`);
 
         if (!questionExists) {
           // Questão é única, prosseguir
@@ -429,7 +471,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           if (saveError) {
             console.warn('Erro ao salvar questão no banco:', saveError);
           } else {
-            console.log('Questão única salva no banco de dados');
+            debugLog.log('Questão única salva no banco de dados');
           }
 
           // Atribuir ID sequencial
@@ -442,7 +484,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
           setNextQuestionId(prev => prev + 1);
           return; // Questão gerada com sucesso
         } else {
-          console.log(`Tentativa ${attempts}: Questão similar detectada, tentando novamente...`);
+          debugLog.log(`Tentativa ${attempts}: Questão similar detectada, tentando novamente...`);
         }
       } catch (error: any) {
         console.error(`Erro na tentativa ${attempts}:`, error);
@@ -513,7 +555,7 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
     const correct = selectedAnswer === questions[currentQuestion].correctAnswer;
     
     // Debug: verificar valores
-    console.log('🔍 Debug da resposta:', {
+    debugLog.log('🔍 Debug da resposta:', {
       selectedAnswer,
       correctAnswer: questions[currentQuestion].correctAnswer,
       correct,
@@ -637,11 +679,11 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
             };
           })
         };
-        console.log('💾 Salvando sessão de turma:', classSessionData);
+        debugLog.log('💾 Salvando sessão de turma:', classSessionData);
         await SupabaseService.saveClassQuizSession(classSessionData);
       } else {
         // Salvar como sessão normal
-        console.log('💾 Salvando sessão normal:', sessionData);
+        debugLog.log('💾 Salvando sessão normal:', sessionData);
         await SupabaseService.saveQuizSession(sessionData);
       }
       
@@ -676,10 +718,10 @@ export const Quiz = ({ topic, questionCount, initialDifficulty, studentName, stu
     }
 
     // Debug: verificar se todas as questões foram encontradas
-    console.log('Total answers:', finalAnswers.length);
-    console.log('Total questions:', questions.length);
-    console.log('Answers:', finalAnswers.map(a => ({ questionId: a.questionId, correct: a.correct })));
-    console.log('Questions:', questions.map(q => ({ id: q.id, question: q.question.substring(0, 50) + '...' })));
+    debugLog.log('Total answers:', finalAnswers.length);
+    debugLog.log('Total questions:', questions.length);
+    debugLog.log('Answers:', finalAnswers.map(a => ({ questionId: a.questionId, correct: a.correct })));
+    debugLog.log('Questions:', questions.map(q => ({ id: q.id, question: q.question.substring(0, 50) + '...' })));
 
     const detailedResults = finalAnswers.map(a => {
       const question = questions.find(q => q.id === a.questionId);

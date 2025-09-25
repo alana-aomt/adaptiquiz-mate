@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { SupabaseService, ClassQuizSession } from "@/services/supabase";
 import { useToast } from "@/hooks/use-toast";
 import {
-  X,
   Users,
   Trophy,
   Target,
@@ -144,20 +143,15 @@ export const QuizResultsModal = ({ quizId, quizTitle, isOpen, onClose }: QuizRes
             <DialogTitle className="text-xl font-bold">
               Resultados: {quizTitle}
             </DialogTitle>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={exportToCSV}
-                variant="outline"
-                size="sm"
-                disabled={results.length === 0}
-              >
-                <Download className="h-4 w-4 mr-2" />
-                Exportar CSV
-              </Button>
-              <Button onClick={onClose} variant="ghost" size="sm">
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+            <Button
+              onClick={exportToCSV}
+              variant="outline"
+              size="sm"
+              disabled={results.length === 0}
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Exportar CSV
+            </Button>
           </div>
         </DialogHeader>
 

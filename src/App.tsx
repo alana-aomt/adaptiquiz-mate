@@ -21,6 +21,7 @@ import { TabSwitchDiagnostics } from "@/components/TabSwitchDiagnostics";
 import { DiagnosticsInstructions } from "@/components/DiagnosticsInstructions";
 import { GlobalReloadTracker } from "@/components/GlobalReloadTracker";
 import { Footer } from "@/components/Footer";
+import { useAuthError } from "@/hooks/useAuthError";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import TermsOfUse from "@/pages/TermsOfUse";
 import Help from "@/pages/Help";
@@ -35,14 +36,23 @@ const queryClient = new QueryClient({
   },
 });
 
-const App = () => (
-  <QueryClientProvider client={queryClient} data-testid="query-client">
-    <TooltipProvider>
-      <GlobalReloadTracker />
-      <Toaster />
-      <Sonner />
+// Listener para erros de autenticação dentro do contexto do Router
+const AuthErrorListener = () => {
+  useAuthError();
+  return null;
+};
+
+const App = () => {
+  return (
+    <QueryClientProvider client={queryClient} data-testid="query-client">
+      <TooltipProvider>
+        <GlobalReloadTracker />
+        <Toaster />
+        <Sonner />
       <div className="min-h-screen flex flex-col">
         <BrowserRouter data-react-router="true">
+          {/* Listener de erros de autenticação dentro do contexto do Router */}
+          <AuthErrorListener />
           <Routes>
             <Route path="/" element={<AuthPage />} />
 
@@ -56,6 +66,7 @@ const App = () => (
               <Route path="minhas-turmas" element={<MinhasTurmas />} />
               <Route path="quizzes" element={<Quizzes />} />
               <Route path="quiz/:id" element={<QuizPage />} />
+              <Route path="quiz/:id/test" element={<QuizPage />} />
               <Route path="sessoes" element={<Sessoes />} />
               <Route path="banco-de-questoes" element={<BancoDeQuestoes />} />
               <Route path="usuarios" element={<Usuarios />} />
@@ -102,6 +113,7 @@ const App = () => (
       </div>
     </TooltipProvider>
   </QueryClientProvider>
-);
+  );
+};
 
 export default App;

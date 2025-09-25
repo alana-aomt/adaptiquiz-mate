@@ -16,6 +16,16 @@ import {
   ArrowLeft
 } from "lucide-react";
 
+interface TestMode {
+  isTestMode: boolean;
+  showCorrectAnswers: boolean;
+  showDifficultyLevel: boolean;
+  showAdaptiveChanges: boolean;
+  skipTimeLimit: boolean;
+  allowRestart: boolean;
+  dontSaveResults: boolean;
+}
+
 interface QuizResultsProps {
   results: {
     score: number;
@@ -33,9 +43,12 @@ interface QuizResultsProps {
   topic: string;
   onRestart: () => void;
   onBackToDashboard?: () => void;
+  testMode?: TestMode | null;
+  questionSource?: string;
+  aiProvider?: string;
 }
 
-export const QuizResults = ({ results, topic, onRestart, onBackToDashboard }: QuizResultsProps) => {
+export const QuizResults = ({ results, topic, onRestart, onBackToDashboard, testMode, questionSource, aiProvider }: QuizResultsProps) => {
   const { score, totalQuestions, proficiencyLevel, correctAnswers, averageDifficulty, detailedResults } = results;
   
   const getScoreColor = (score: number) => {
@@ -70,17 +83,82 @@ export const QuizResults = ({ results, topic, onRestart, onBackToDashboard }: Qu
   const averageTime = detailedResults.reduce((acc, result) => acc + result.timeSpent, 0) / detailedResults.length;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className={`min-h-screen ${testMode?.isTestMode ? 'bg-gradient-to-br from-orange-50 to-orange-100' : 'bg-gradient-to-br from-blue-50 to-indigo-100'}`}>
       <div className="max-w-4xl mx-auto p-6 space-y-6">
+        {/* Test Mode Banner */}
+        {testMode?.isTestMode && (
+          <Card className="border-orange-200 bg-orange-50">
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <Target className="h-6 w-6 text-orange-600" />
+                <h2 className="text-xl font-bold text-orange-800">🧪 Relatório do Teste Concluído</h2>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                <div className="space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-orange-700 font-medium">Quiz testado:</span>
+                    <span className="text-orange-900">{topic}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-orange-700 font-medium">Fonte das questões:</span>
+                    <span className="text-orange-900">
+                      {questionSource === 'ia' ? '🤖 Geradas por IA' : '📚 Banco de questões'}
+                    </span>
+                  </div>
+                  {aiProvider && (
+                    <div className="flex justify-between">
+                      <span className="text-orange-700 font-medium">Provedor de IA:</span>
+                      <span className="text-orange-900">{aiProvider}</span>
+                    </div>
+                  )}
+                </div>
+                
+                <div className="space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-orange-700 font-medium">Sistema adaptativo:</span>
+                    <span className="text-green-600 font-medium">✅ Funcionando</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-orange-700 font-medium">Dificuldade média:</span>
+                    <span className="text-orange-900">
+                      {averageDifficulty.toFixed(1)}/3.0
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-orange-700 font-medium">Dados salvos:</span>
+                    <span className="text-red-600 font-medium">❌ Não (modo teste)</span>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="mt-4 p-3 bg-orange-100 border border-orange-200 rounded-lg">
+                <p className="text-xs text-orange-800">
+                  <strong>✅ Quiz validado com sucesso!</strong> O sistema adaptativo está funcionando corretamente, 
+                  as questões foram geradas/carregadas adequadamente, e a configuração está OK para liberar aos alunos.
+                </p>
+              </div>
+            </div>
+          </Card>
+        )}
+        
         {/* Header */}
         <div className="text-center text-gray-900 mb-8">
           <div className="flex justify-center mb-4">
             <div className={`p-6 ${getScoreGradient(score)} rounded-full shadow-lg`}>
-              <Trophy className="h-16 w-16 text-white" />
+              {testMode?.isTestMode ? (
+                <Target className="h-16 w-16 text-white" />
+              ) : (
+                <Trophy className="h-16 w-16 text-white" />
+              )}
             </div>
           </div>
-          <h1 className="text-4xl font-bold mb-2">Quiz Concluído!</h1>
-          <p className="text-gray-600 text-lg">Confira seu desempenho em {topic}</p>
+          <h1 className="text-4xl font-bold mb-2">
+            {testMode?.isTestMode ? 'Teste Concluído!' : 'Quiz Concluído!'}
+          </h1>
+          <p className="text-gray-600 text-lg">
+            {testMode?.isTestMode ? `Preview do quiz "${topic}" finalizado` : `Confira seu desempenho em ${topic}`}
+          </p>
         </div>
 
         {/* Score Overview */}

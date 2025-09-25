@@ -10,9 +10,10 @@ import { StatusBadge, DifficultyBadge, QuizStatusBadge } from "@/components/ui/s
 import { QuickSearch } from "@/components/ui/search-bar";
 import { Timeline, TimelineItem, CompactTimelineItem } from "@/components/ui/timeline-item";
 import { LogoutButton } from "@/components/LogoutButton";
+import { QuizSessionHistory } from "@/components/QuizSessionHistory";
 import { Link } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
-import { SupabaseService, Class, PreConfiguredQuiz } from "@/services/supabase";
+import { SupabaseService, Class, PreConfiguredQuiz, StudentSession } from "@/services/supabase";
 import {
   Brain,
   Users,
@@ -30,6 +31,8 @@ import {
   CheckCircle,
   PlayCircle,
   X,
+  RotateCcw,
+  History
 } from "lucide-react";
 
 interface EnhancedStudentDashboardProps {
@@ -69,6 +72,9 @@ export const EnhancedStudentDashboard = React.memo(({ user, onLogout, onStartQui
   const [classCode, setClassCode] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [cardViewMode, setCardViewMode] = useState<Record<number, 'details' | 'sessions'>>({});
+  const [quizSessions, setQuizSessions] = useState<Record<number, StudentSession[]>>({});
+  const [loadingSessions, setLoadingSessions] = useState<Record<number, boolean>>({});
   const [isJoiningClass, setIsJoiningClass] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const { toast } = useToast();
@@ -408,48 +414,42 @@ export const EnhancedStudentDashboard = React.memo(({ user, onLogout, onStartQui
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredQuizzes.map((quiz) => (
                 <Card key={quiz.id} className="p-5 hover:shadow-xl hover:border-primary/30 hover:bg-gradient-to-br hover:from-primary/5 hover:to-primary/10 transition-all duration-300 border border-transparent bg-gradient-to-br from-white to-gray-50">
+                  {/* Layout simplificado para alunos */}
                   <div className="space-y-4">
-                    {/* Quiz Header */}
-                    <div className="flex items-start justify-between">
-                      <h3 className="font-semibold text-lg leading-tight">{quiz.title}</h3>
-                      <DifficultyBadge difficulty={quiz.difficulty as 'easy' | 'medium' | 'hard'} />
+                    {/* Título do Quiz */}
+                    <div>
+                      <h3 className="font-semibold text-lg leading-tight mb-1">{quiz.title}</h3>
+                      {/* Nome da Turma */}
+                      {quiz.className && (
+                        <div className="flex items-center gap-2 text-sm text-gray-600">
+                          <Users className="h-4 w-4 text-primary" />
+                          <span>{quiz.className}</span>
+                        </div>
+                      )}
                     </div>
-                    
-                    {/* Class Information */}
-                    {quiz.className && (
-                      <div className="flex items-center gap-2 p-2 bg-blue-50 rounded-lg">
-                        <Users className="h-4 w-4 text-blue-600" />
-                        <span className="text-sm font-medium text-blue-700">
-                          {quiz.className}
-                        </span>
+
+                    {/* Informações Essenciais */}
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <BookOpen className="h-4 w-4" />
+                        <span>{quiz.question_count} questões</span>
                       </div>
-                    )}
-                    
-                    {/* Quiz Details */}
-                    <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground">
-                        <strong>Tópico:</strong> {quiz.topic}
-                      </p>
-                      
-                      <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                        <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <Clock className="h-4 w-4" />
+                        <span>~{Math.ceil(quiz.question_count * 1.5)} min</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <DifficultyBadge difficulty={quiz.difficulty as 'easy' | 'medium' | 'hard'} />
+                      </div>
+                      {quizAttempts[quiz.id!] && (
+                        <div className="flex items-center gap-2 text-gray-600">
                           <Target className="h-4 w-4" />
-                          <span>{quiz.question_count} questões</span>
+                          <span>{quizAttempts[quiz.id!].attemptsUsed}/{quizAttempts[quiz.id!].maxAttempts} tentativas</span>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Clock className="h-4 w-4" />
-                          <span>~{Math.ceil(quiz.question_count * 1.5)} min</span>
-                        </div>
-                        {quizAttempts[quiz.id!] && (
-                          <div className="flex items-center gap-1">
-                            <Clock className="h-4 w-4" />
-                            <span>{quizAttempts[quiz.id!].attemptsUsed}/{quizAttempts[quiz.id!].maxAttempts} tentativas</span>
-                          </div>
-                        )}
-                      </div>
+                      )}
                     </div>
                     
-                    {/* Action Button */}
+                    {/* Botão de Ação */}
                     {quizAttempts[quiz.id!] && !quizAttempts[quiz.id!].canAttempt ? (
                       <Button
                         disabled

@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SupabaseService, StudentSession, ClassQuizSession } from "@/services/supabase";
 import { useToast } from "@/hooks/use-toast";
+import { debugLog } from "@/utils/debug";
 import {
-  X,
   User,
   Clock,
   Target,
@@ -46,7 +46,7 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
 
     try {
       setLoading(true);
-      console.log('🔍 Carregando detalhes da sessão:', sessionId, typeof sessionId);
+      debugLog.log('🔍 Carregando detalhes da sessão:', sessionId, typeof sessionId);
       // Garantir que sessionId seja um número ou string válido
       const validSessionId = typeof sessionId === 'string' ? parseInt(sessionId) || sessionId : sessionId;
       const { data, error } = await SupabaseService.getSessionDetails(validSessionId);
@@ -158,12 +158,7 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
       <Dialog open={isOpen} onOpenChange={onClose}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
-              <span>Detalhes da Sessão</span>
-              <Button onClick={onClose} variant="ghost" size="sm">
-                <X className="h-4 w-4" />
-              </Button>
-            </DialogTitle>
+            <DialogTitle>Detalhes da Sessão</DialogTitle>
           </DialogHeader>
           <div className="p-8 text-center">
             <AlertCircle className="h-12 w-12 text-gray-400 mx-auto mb-4" />
@@ -183,15 +178,10 @@ export const SessionDetailsModal = ({ sessionId, isOpen, onClose }: SessionDetai
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-6xl max-h-[90vh] overflow-hidden">
         <DialogHeader>
-          <div className="flex items-center justify-between">
-            <DialogTitle className="text-xl font-bold flex items-center gap-2">
-              <BookOpen className="h-5 w-5" />
-              Detalhes da Sessão - {sessionData?.topic}
-            </DialogTitle>
-            <Button onClick={onClose} variant="ghost" size="sm">
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+          <DialogTitle className="text-xl font-bold flex items-center gap-2">
+            <BookOpen className="h-5 w-5" />
+            Detalhes da Sessão - {sessionData?.topic}
+          </DialogTitle>
         </DialogHeader>
 
         {loading ? (

@@ -4,6 +4,7 @@ import { Quiz } from "@/components/Quiz";
 import { QuizResults } from "@/components/QuizResults";
 import { SupabaseService } from "@/services/supabase";
 import { useToast } from "@/hooks/use-toast";
+import { debugLog } from "@/utils/debug";
 
 interface QuizPageState {
   quiz: any;
@@ -69,7 +70,7 @@ export const QuizPage = () => {
   }, [id, location.state, navigate, toast]);
 
   const handleQuizComplete = (results: any) => {
-    console.log('🎯 Quiz concluído com resultados:', results);
+    debugLog.log('🎯 Quiz concluído com resultados:', results);
     setQuizResults(results);
     setShowResults(true);
     
@@ -132,13 +133,13 @@ export const QuizPage = () => {
     );
   }
 
-  console.log('👤 Dados do usuário:', {
+  debugLog.log('👤 Dados do usuário:', {
     id: user.id,
     email: user.email,
     metadata: user.user_metadata
   });
   
-  console.log('🎯 Student ID que será passado para o Quiz:', user.id);
+  debugLog.log('🎯 Student ID que será passado para o Quiz:', user.id);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -152,6 +153,8 @@ export const QuizPage = () => {
         isPreConfigured={true}
         quizId={quiz.id}
         classId={quiz.class_id}
+        aiProvider={quiz.ai_provider}
+        questionSource={quiz.question_source === 'ia' ? 'generate' : 'bank'}
       />
     </div>
   );

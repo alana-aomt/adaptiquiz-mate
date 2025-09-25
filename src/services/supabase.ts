@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { debugLog } from '@/utils/debug';
 
 // Configuração do Supabase
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -8,7 +9,23 @@ if (!supabaseUrl || !supabaseKey) {
   throw new Error('Configuração do Supabase não encontrada. Verifique as variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+export const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true
+  }
+});
+
+// Interceptor global para tratar erros de autenticação
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === 'TOKEN_REFRESHED') {
+  } else if (event === 'SIGNED_OUT') {
+    debugLog.log('👋 Usuário deslogado');
+    // Limpar dados locais se necessário
+    localStorage.removeItem('supabase.auth.token');
+  }
+});
 
 // Interfaces para o banco de dados
 export interface QuestionBank {
@@ -109,6 +126,8 @@ export interface PreConfiguredQuiz {
   time_limit_minutes?: number;
   className?: string;
   completion_count?: number;
+  ai_provider?: string;
+  question_source?: 'ia' | 'banco' | 'misto';
   classes?: {
     name: string;
   };
@@ -134,9 +153,37 @@ export interface ClassQuizSession {
 // Serviços para gerenciar dados
 export class SupabaseService {
   
+  // Método para tratar erros de autenticação
+  static async handleAuthError(error: any): Promise<boolean> {
+    if (error?.message?.includes('Invalid Refresh Token') || 
+        error?.message?.includes('Refresh Token Not Found') ||
+        error?.message?.includes('JWT expired')) {
+      
+      console.warn('🔄 Token de autenticação expirado, fazendo logout automático...');
+      
+      try {
+        // Fazer logout limpo
+        await supabase.auth.signOut();
+        
+        // Limpar dados locais
+        localStorage.clear();
+        sessionStorage.clear();
+        
+        // Redirecionar para login
+        window.location.href = '/';
+        
+        return true; // Indica que o erro foi tratado
+      } catch (logoutError) {
+        console.error('❌ Erro ao fazer logout:', logoutError);
+        return false;
+      }
+    }
+    
+    return false; // Erro não relacionado à autenticação
+  }
+  
   // Salvar uma sessão de quiz
   static async saveQuizSession(session: Omit<StudentSession, 'id' | 'created_at'>): Promise<StudentSession> {
-    console.log('📤 Salvando sessão no banco:', session);
     
     const { data, error } = await supabase
       .from('quiz_sessions')
@@ -149,7 +196,6 @@ export class SupabaseService {
       throw new Error(`Erro ao salvar sessão: ${error.message}`);
     }
 
-    console.log('✅ Sessão salva com sucesso:', data);
     return data;
   }
 
@@ -233,9 +279,79 @@ export class SupabaseService {
     }
   }
 
+  // Buscar sessões de um aluno para um quiz específico
+  static async getStudentQuizSessions(studentId: string, quizId: number): Promise<StudentSession[]> {
+    debugLog.log('🔍 Buscando sessões para aluno e quiz:', { studentId, quizId });
+    
+    try {
+      // Buscar sessões de classe para o quiz específico
+      const { data: classSessions, error: classError } = await supabase
+        .from('class_quiz_sessions')
+        .select(`
+          *,
+          classes!inner(id, name),
+          pre_configured_quizzes!inner(id, topic)
+        `)
+        .eq('student_id', studentId)
+        .eq('quiz_id', quizId)
+        .eq('is_completed', true)
+        .order('created_at', { ascending: false });
+
+      if (classError) {
+        console.error('❌ Erro ao buscar sessões do quiz:', classError);
+        return [];
+      }
+
+      debugLog.log('🔍 Sessões do quiz encontradas:', classSessions?.length || 0);
+
+      // Converter para formato StudentSession
+      const sessions: StudentSession[] = (classSessions || []).map(session => {
+        // Calcular tempo de várias formas possíveis
+        let timeTaken = 0;
+        
+        if (session.time_spent_seconds && session.time_spent_seconds > 0) {
+          // Se temos time_spent_seconds, usar ele (em milliseconds)
+          timeTaken = session.time_spent_seconds * 1000;
+        } else if (session.completed_at && session.created_at) {
+          // Calcular baseado na diferença entre created_at e completed_at
+          const startTime = new Date(session.created_at).getTime();
+          const endTime = new Date(session.completed_at).getTime();
+          timeTaken = endTime - startTime;
+        } else {
+          // Fallback: estimar baseado no número de questões (1.5 min por questão)
+          timeTaken = (session.total_questions || 5) * 1.5 * 60 * 1000;
+        }
+
+        return {
+          id: session.id?.toString() || '',
+          student_id: session.student_id,
+          student_name: session.student_name || '',
+          topic: session.topic,
+          start_time: session.created_at,
+          end_time: session.completed_at || session.created_at,
+          total_questions: session.total_questions,
+          correct_answers: session.correct_answers,
+          score: session.score,
+          proficiency_level: session.proficiency_level || 'intermediário',
+          questions: session.questions || [],
+          created_at: session.created_at,
+          completed_at: session.completed_at,
+          time_taken: timeTaken,
+          difficulty: session.proficiency_level || 'medium',
+          class_name: (session.classes as any)?.name
+        };
+      });
+
+      return sessions;
+    } catch (error) {
+      console.error('❌ Erro ao buscar sessões do quiz:', error);
+      return [];
+    }
+  }
+
   // Buscar sessões de um aluno
   static async getStudentSessions(studentId: string): Promise<StudentSession[]> {
-    console.log('🔍 Buscando sessões para aluno:', studentId);
+    debugLog.log('🔍 Buscando sessões para aluno:', studentId);
     
     try {
       // Buscar sessões individuais
@@ -245,14 +361,14 @@ export class SupabaseService {
         .eq('student_id', studentId)
         .order('created_at', { ascending: false });
 
-      console.log('🔍 Sessões individuais encontradas:', normalSessions?.length || 0);
+      debugLog.log('🔍 Sessões individuais encontradas:', normalSessions?.length || 0);
 
       // Se não encontrar com o ID atual, buscar por nome do usuário
       if (!normalSessions || normalSessions.length === 0) {
-        console.log('🔄 Não encontrou com ID atual, buscando por nome...');
+        debugLog.log('🔄 Não encontrou com ID atual, buscando por nome...');
         const currentUser = await this.getCurrentUser();
         const userName = currentUser?.user_metadata?.name || currentUser?.email;
-        console.log('👤 Nome do usuário para busca:', userName);
+        debugLog.log('👤 Nome do usuário para busca:', userName);
         
         if (userName) {
           const { data: nameData, error: nameError } = await supabase
@@ -262,7 +378,6 @@ export class SupabaseService {
             .order('created_at', { ascending: false });
           
           if (!nameError && nameData) {
-            console.log('✅ Encontrou sessões por nome:', nameData.length);
             normalSessions = nameData;
             normalError = nameError;
           }
@@ -279,7 +394,7 @@ export class SupabaseService {
         .eq('student_id', studentId)
         .order('created_at', { ascending: false });
 
-      console.log('🔍 Sessões de classe encontradas:', classSessions?.length || 0);
+      debugLog.log('🔍 Sessões de classe encontradas:', classSessions?.length || 0);
 
       // Converter sessões de classe para o formato padrão
       const convertedClassSessions: StudentSession[] = (classSessions || []).map(session => ({
@@ -309,9 +424,9 @@ export class SupabaseService {
         ...convertedClassSessions
       ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-      console.log('📊 Total de sessões encontradas:', allSessions.length);
-      console.log('  - Sessões individuais:', normalSessions?.length || 0);
-      console.log('  - Sessões de classe:', classSessions?.length || 0);
+      debugLog.log('📊 Total de sessões encontradas:', allSessions.length);
+      debugLog.log('  - Sessões individuais:', normalSessions?.length || 0);
+      debugLog.log('  - Sessões de classe:', classSessions?.length || 0);
 
       if (normalError) {
         console.error('❌ Erro ao buscar sessões individuais:', normalError);
@@ -410,7 +525,7 @@ export class SupabaseService {
 
       // Calcular tempo total de aprendizado
       const totalTimeSpent = allSessions.reduce((sum, session) => {
-        const timeSpent = 'time_spent' in session ? session.time_spent || 0 : 0;
+        const timeSpent = 'time_spent' in session ? (session.time_spent as number) || 0 : 0;
         return sum + timeSpent;
       }, 0);
       const hoursSpent = Math.round(totalTimeSpent / 3600); // Converter segundos para horas
@@ -515,9 +630,51 @@ export class SupabaseService {
     averageScore: number;
     mostDifficultTopics: Array<{ topic: string; averageScore: number }>;
   }> {
+    const { data: user } = await supabase.auth.getUser();
+    if (!user.user) {
+      console.warn('Usuário não autenticado para buscar estatísticas');
+      return {
+        totalSessions: 0,
+        totalStudents: 0,
+        averageScore: 0,
+        mostDifficultTopics: []
+      };
+    }
+
+    // Buscar turmas do professor para filtrar as sessões
+    const { data: teacherClasses, error: classesError } = await supabase
+      .from('classes')
+      .select('id')
+      .eq('teacher_id', user.user.id);
+
+    if (classesError) {
+      console.error('Erro ao buscar turmas do professor:', classesError);
+      throw new Error(`Erro ao buscar turmas: ${classesError.message}`);
+    }
+
+    if (!teacherClasses || teacherClasses.length === 0) {
+      return {
+        totalSessions: 0,
+        totalStudents: 0,
+        averageScore: 0,
+        mostDifficultTopics: []
+      };
+    }
+
+    const classIds = teacherClasses.map(c => c.id);
+
+    // Buscar sessões das turmas do professor com informações do quiz
+    // Usar end_time IS NOT NULL como alternativa para is_completed = true
     const { data: sessions, error } = await supabase
-      .from('quiz_sessions')
-      .select('*');
+      .from('class_quiz_sessions')
+      .select(`
+        *,
+        pre_configured_quizzes!inner(
+          topic
+        )
+      `)
+      .in('class_id', classIds)
+      .not('end_time', 'is', null);
 
     if (error) {
       console.error('Erro ao buscar estatísticas:', error);
@@ -525,16 +682,17 @@ export class SupabaseService {
     }
 
     const totalSessions = sessions?.length || 0;
-    const uniqueStudents = new Set(sessions?.map(s => s.student_id) || []).size;
-    const averageScore = sessions?.reduce((acc, s) => acc + s.score, 0) / totalSessions || 0;
+    const uniqueStudents = new Set(sessions?.map((s: any) => s.student_id) || []).size;
+    const averageScore = sessions?.reduce((acc: number, s: any) => acc + (s.score || 0), 0) / totalSessions || 0;
 
     // Calcular tópicos mais difíceis
-    const topicStats = sessions?.reduce((acc, session) => {
-      if (!acc[session.topic]) {
-        acc[session.topic] = { totalScore: 0, count: 0 };
+    const topicStats = sessions?.reduce((acc: any, session: any) => {
+      const topic = session.pre_configured_quizzes?.topic || 'Sem tópico';
+      if (!acc[topic]) {
+        acc[topic] = { totalScore: 0, count: 0 };
       }
-      acc[session.topic].totalScore += session.score;
-      acc[session.topic].count += 1;
+      acc[topic].totalScore += session.score || 0;
+      acc[topic].count += 1;
       return acc;
     }, {} as Record<string, { totalScore: number; count: number }>) || {};
 
@@ -583,8 +741,45 @@ export class SupabaseService {
   }
 
   static async getCurrentUser() {
-    const { data: { user } } = await supabase.auth.getUser();
-    return user;
+    try {
+      const { data: { user }, error } = await supabase.auth.getUser();
+      
+      if (error) {
+        // Se é erro de sessão ausente, pode ser temporário - não logar como erro crítico
+        if (error.message?.includes('Auth session missing')) {
+          console.warn('⚠️ Sessão de autenticação ausente (pode ser temporário):', error.message);
+          return null; // Retornar null em vez de lançar erro
+        }
+        
+        console.error('❌ Erro ao obter usuário atual:', error);
+        
+        // Tentar tratar erro de autenticação
+        const handled = await this.handleAuthError(error);
+        if (handled) {
+          return null; // Usuário foi deslogado automaticamente
+        }
+        
+        throw error;
+      }
+      
+      return user;
+    } catch (error: any) {
+      // Se é erro de sessão ausente, pode ser temporário
+      if (error.message?.includes('Auth session missing')) {
+        console.warn('⚠️ Sessão de autenticação ausente (pode ser temporário):', error.message);
+        return null; // Retornar null em vez de lançar erro
+      }
+      
+      console.error('❌ Erro inesperado ao obter usuário:', error);
+      
+      // Tentar tratar erro de autenticação
+      const handled = await this.handleAuthError(error);
+      if (handled) {
+        return null; // Usuário foi deslogado automaticamente
+      }
+      
+      throw error;
+    }
   }
 
   static async getUserProfile(userId: string) {
@@ -607,7 +802,7 @@ export class SupabaseService {
   }
 
   static async getAllUsers() {
-    console.log('Executando getAllUsers...');
+    debugLog.log('Executando getAllUsers...');
     
     try {
       // Primeiro, tentar buscar da tabela user_profiles
@@ -617,12 +812,12 @@ export class SupabaseService {
         .order('created_at', { ascending: false });
       
       if (!profilesError && profilesData) {
-        console.log('Usuários encontrados na tabela user_profiles:', profilesData.length);
+        debugLog.log('Usuários encontrados na tabela user_profiles:', profilesData.length);
         return { data: profilesData, error: null };
       }
 
       // Se a tabela user_profiles não existir, buscar usuários das turmas
-      console.log('Tabela user_profiles não encontrada. Buscando usuários das turmas...');
+      debugLog.log('Tabela user_profiles não encontrada. Buscando usuários das turmas...');
       
       // Buscar professores das turmas
       const { data: teachers, error: teachersError } = await supabase
@@ -678,7 +873,7 @@ export class SupabaseService {
         });
       }
 
-      console.log('Usuários encontrados nas turmas:', users.length);
+      debugLog.log('Usuários encontrados nas turmas:', users.length);
       return { data: users, error: null };
       
     } catch (error) {
@@ -841,7 +1036,9 @@ export class SupabaseService {
     timeLimitMinutes: number = 15,
     startDate?: string,
     endDate?: string,
-    status: 'draft' | 'scheduled' | 'active' | 'completed' | 'cancelled' = 'draft'
+    status: 'draft' | 'scheduled' | 'active' | 'completed' | 'cancelled' = 'draft',
+    aiProvider?: string,
+    questionSource: 'ia' | 'banco' | 'misto' = 'misto'
   ) {
     const { data, error } = await supabase
       .from('pre_configured_quizzes')
@@ -855,7 +1052,10 @@ export class SupabaseService {
         max_attempts: maxAttempts,
         start_date: startDate,
         end_date: endDate,
-        status
+        status,
+        ai_provider: aiProvider,
+        question_source: questionSource,
+        time_limit_minutes: timeLimitMinutes
       })
       .select()
       .single();
@@ -874,6 +1074,9 @@ export class SupabaseService {
       end_date?: string;
       status?: 'draft' | 'scheduled' | 'active' | 'completed' | 'cancelled';
       max_attempts?: number;
+      ai_provider?: string;
+      question_source?: 'ia' | 'banco' | 'misto';
+      time_limit_minutes?: number;
     }
   ) {
     // Filtrar apenas campos que existem na tabela atual
@@ -898,12 +1101,21 @@ export class SupabaseService {
     if (updates.max_attempts !== undefined && updates.max_attempts > 0) {
       safeUpdates.max_attempts = updates.max_attempts;
     }
+    if (updates.ai_provider !== undefined) {
+      safeUpdates.ai_provider = updates.ai_provider;
+    }
+    if (updates.question_source !== undefined) {
+      safeUpdates.question_source = updates.question_source;
+    }
+    if (updates.time_limit_minutes !== undefined && updates.time_limit_minutes > 0) {
+      safeUpdates.time_limit_minutes = updates.time_limit_minutes;
+    }
 
-    console.log('Atualizando quiz com campos seguros:', safeUpdates);
+    debugLog.log('Atualizando quiz com campos seguros:', safeUpdates);
 
     // Se não há campos para atualizar, retornar sucesso
     if (Object.keys(safeUpdates).length === 0) {
-      console.log('Nenhum campo para atualizar');
+      debugLog.log('Nenhum campo para atualizar');
       return { data: null, error: null };
     }
 
@@ -1159,8 +1371,7 @@ export class SupabaseService {
     explanation?: string;
   }>) {
     try {
-      console.log('📤 Salvando questões no banco:', questions.length);
-      console.log('📋 Primeira questão recebida:', questions[0]);
+      debugLog.log('📋 Primeira questão recebida:', questions[0]);
       
       const questionsToInsert = questions.map(q => ({
         topic: q.topic,
@@ -1171,8 +1382,7 @@ export class SupabaseService {
         explanation: q.explanation || ''
       }));
 
-      console.log('📤 Dados para inserir:', questionsToInsert);
-      console.log('🔍 Primeira questão para inserir:', questionsToInsert[0]);
+      debugLog.log('🔍 Primeira questão para inserir:', questionsToInsert[0]);
 
       const { data, error } = await supabase
         .from('question_bank')
@@ -1187,7 +1397,6 @@ export class SupabaseService {
           hint: error.hint
         });
       } else {
-        console.log('✅ Questões salvas com sucesso:', data?.length);
       }
 
       return { data, error };
@@ -1331,32 +1540,74 @@ export class SupabaseService {
   // Buscar detalhes completos de uma sessão específica
   static async getSessionDetails(sessionId: number | string): Promise<{ data: StudentSession | ClassQuizSession | null; error: any }> {
     try {
-      // First try to get from quiz_sessions table
-      let { data: session, error } = await supabase
-        .from('quiz_sessions')
-        .select('*')
-        .eq('id', sessionId)
-        .single();
+      // Verificar se usuário está autenticado
+      const { data: user } = await supabase.auth.getUser();
+      if (!user.user) {
+        return { data: null, error: { message: 'Usuário não autenticado' } };
+      }
 
-      if (error || !session) {
-        // If not found in quiz_sessions, try class_quiz_sessions
+      // Garantir que sessionId seja um número
+      const numericSessionId = typeof sessionId === 'string' ? parseInt(sessionId) : sessionId;
+      if (isNaN(numericSessionId)) {
+        return { data: null, error: { message: 'ID da sessão inválido' } };
+      }
+
+      debugLog.log('🔍 Buscando detalhes da sessão:', numericSessionId, 'para usuário:', user.user.id);
+
+      // PRIMEIRO: Tentar buscar em class_quiz_sessions (sessões de turma)
+      // Buscar todas as turmas onde o usuário é professor OU aluno
+      const { data: userClasses, error: classesError } = await supabase
+        .from('class_members')
+        .select(`
+          class_id,
+          classes!inner(id, name, teacher_id)
+        `)
+        .eq('student_id', user.user.id);
+
+      if (classesError) {
+        console.error('❌ Erro ao buscar turmas do usuário:', classesError);
+      }
+
+      const classIds = userClasses?.map(uc => uc.class_id) || [];
+
+      // Buscar sessões de turma onde o usuário participa
+      if (classIds.length > 0) {
+        debugLog.log('🔍 Buscando em class_quiz_sessions para turmas:', classIds);
         const { data: classSession, error: classError } = await supabase
           .from('class_quiz_sessions')
           .select(`
             *,
-            classes!inner(id, name)
+            classes!inner(id, name, teacher_id),
+            pre_configured_quizzes!inner(topic)
           `)
-          .eq('id', sessionId)
+          .eq('id', numericSessionId)
+          .in('class_id', classIds)
           .single();
 
-        if (classError) {
-          return { data: null, error: classError };
+        if (!classError && classSession) {
+          return { data: classSession, error: null };
+        } else {
+          debugLog.log('❌ Não encontrada em class_quiz_sessions:', classError?.message);
         }
-
-        return { data: classSession, error: null };
       }
 
-      return { data: session, error: null };
+      // SEGUNDO: Tentar buscar em quiz_sessions (sessões individuais)
+      debugLog.log('🔍 Buscando em quiz_sessions');
+      const { data: session, error } = await supabase
+        .from('quiz_sessions')
+        .select('*')
+        .eq('id', numericSessionId)
+        .eq('student_id', user.user.id)  // Só permite acesso às próprias sessões
+        .single();
+
+      if (!error && session) {
+        return { data: session, error: null };
+      } else {
+        debugLog.log('❌ Não encontrada em quiz_sessions:', error?.message);
+      }
+
+      // Se não encontrou em nenhuma tabela
+      return { data: null, error: { message: 'Sessão não encontrada ou sem permissão para acesso' } };
     } catch (error) {
       console.error('Erro ao buscar detalhes da sessão:', error);
       return { data: null, error };

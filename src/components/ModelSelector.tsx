@@ -33,19 +33,19 @@ export const ModelSelector = ({ selectedProvider, onProviderChange, className }:
 
   const getProviderInfo = (provider: AIProvider) => {
     switch (provider) {
+      case 'openai':
+        return {
+          name: 'OpenAI',
+          description: 'GPT - Alta qualidade',
+          model: import.meta.env.VITE_OPENAI_MODEL || 'gpt-4o-mini',
+          badge: 'Recomendado'
+        };
       case 'groq':
         return {
           name: 'GROQ',
           description: 'Rápido e eficiente',
           model: import.meta.env.VITE_MODEL || 'llama-3.1-8b-instant',
-          badge: 'Recomendado'
-        };
-      case 'openai':
-        return {
-          name: 'OpenAI',
-          description: 'GPT-4 - Alta qualidade',
-          model: 'gpt-4',
-          badge: 'Premium'
+          badge: 'Rápido'
         };
       default:
         return {

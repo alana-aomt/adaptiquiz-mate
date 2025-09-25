@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { SupabaseService, StudentSession } from "@/services/supabase";
+import { debugLog } from "@/utils/debug";
 import { SessionDetailsModal } from "@/components/SessionDetailsModal";
 import {
   History,
@@ -43,15 +44,15 @@ export const Sessoes = () => {
   const loadSessions = async () => {
     try {
       setLoading(true);
-      console.log('🔄 Carregando sessões...');
+      debugLog.log('🔄 Carregando sessões...');
       
       const user = await SupabaseService.getCurrentUser();
       if (!user) {
-        console.log('❌ Usuário não encontrado');
+        debugLog.log('❌ Usuário não encontrado');
         return;
       }
 
-      console.log('👤 Usuário encontrado:', {
+      debugLog.log('👤 Usuário encontrado:', {
         id: user.id,
         email: user.email,
         metadata: user.user_metadata
@@ -59,22 +60,22 @@ export const Sessoes = () => {
 
       const role = user.user_metadata?.role || 'student';
       setUserRole(role);
-      console.log('🎭 Role do usuário:', role);
+      debugLog.log('🎭 Role do usuário:', role);
 
       let sessionsData: StudentSession[] = [];
 
       if (role === 'teacher') {
-        console.log('👨‍🏫 Carregando sessões do professor...');
+        debugLog.log('👨‍🏫 Carregando sessões do professor...');
         sessionsData = await SupabaseService.getTeacherSessions(user.id);
-        console.log('👨‍🏫 Sessões do professor encontradas:', sessionsData.length);
+        debugLog.log('👨‍🏫 Sessões do professor encontradas:', sessionsData.length);
       } else {
-        console.log('👨‍🎓 Carregando sessões do aluno...');
-        console.log('👨‍🎓 User ID para aluno:', user.id);
+        debugLog.log('👨‍🎓 Carregando sessões do aluno...');
+        debugLog.log('👨‍🎓 User ID para aluno:', user.id);
         sessionsData = await SupabaseService.getStudentSessions(user.id);
-        console.log('👨‍🎓 Sessões do aluno encontradas:', sessionsData.length);
+        debugLog.log('👨‍🎓 Sessões do aluno encontradas:', sessionsData.length);
       }
 
-      console.log('📊 Sessões carregadas:', sessionsData.length, sessionsData);
+      debugLog.log('📊 Sessões carregadas:', sessionsData.length, sessionsData);
       setSessions(sessionsData);
     } catch (error) {
       console.error('❌ Erro ao carregar sessões:', error);
@@ -127,9 +128,9 @@ export const Sessoes = () => {
   });
 
   const uniqueTopics = [...new Set(sessions.map(s => s.topic))];
-  console.log('🔍 Tópicos únicos encontrados:', uniqueTopics);
-  console.log('🔍 Total de sessões:', sessions.length);
-  console.log('🔍 Sessões com tópicos:', sessions.map(s => ({ id: s.id, topic: s.topic })));
+  debugLog.log('🔍 Tópicos únicos encontrados:', uniqueTopics);
+  debugLog.log('🔍 Total de sessões:', sessions.length);
+  debugLog.log('🔍 Sessões com tópicos:', sessions.map(s => ({ id: s.id, topic: s.topic })));
 
   const exportSessions = () => {
     const csvContent = [

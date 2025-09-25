@@ -290,40 +290,42 @@ export const StudentDashboard = ({ user, onLogout, onStartQuiz }: StudentDashboa
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {quizzes.map((quiz) => (
                 <div key={quiz.id} className="p-4 border rounded-lg hover:shadow-lg hover:border-primary/30 hover:bg-primary/5 transition-all duration-300">
-                  <div className="flex items-start justify-between mb-2">
-                    <h3 className="font-medium">{quiz.title}</h3>
-                    <Badge className={getDifficultyColor(quiz.difficulty)}>
-                      {getDifficultyLabel(quiz.difficulty)}
-                    </Badge>
+                  {/* Layout simplificado para alunos */}
+                  <div className="mb-3">
+                    <h3 className="font-medium text-lg mb-1">{quiz.title}</h3>
+                    {/* Nome da Turma */}
+                    {quiz.className && (
+                      <div className="flex items-center gap-2 text-sm text-gray-600">
+                        <Users className="h-4 w-4 text-primary" />
+                        <span>{quiz.className}</span>
+                      </div>
+                    )}
                   </div>
-                  
-                  {/* Informação da Turma */}
-                  {quiz.className && (
-                    <div className="flex items-center gap-2 mb-2">
-                      <Users className="h-4 w-4 text-primary" />
-                      <span className="text-sm font-medium text-primary">
-                        {quiz.className}
-                      </span>
+
+                  {/* Informações Essenciais */}
+                  <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
+                    <div className="flex items-center gap-2 text-gray-600">
+                      <BookOpen className="h-4 w-4" />
+                      <span>{quiz.question_count} questões</span>
                     </div>
-                  )}
-                  
-                  <p className="text-sm text-muted-foreground mb-3">
-                    <strong>Tópico:</strong> {quiz.topic}
-                  </p>
-                  
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground mb-4">
-                    <div className="flex items-center gap-1">
-                      <Target className="h-4 w-4" />
-                      {quiz.question_count} questões
+                    <div className="flex items-center gap-2 text-gray-600">
+                      <Clock className="h-4 w-4" />
+                      <span>15 min</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge className={getDifficultyColor(quiz.difficulty)} size="sm">
+                        {getDifficultyLabel(quiz.difficulty)}
+                      </Badge>
                     </div>
                     {quizAttempts[quiz.id!] && (
-                      <div className="flex items-center gap-1">
-                        <Clock className="h-4 w-4" />
-                        {quizAttempts[quiz.id!].attemptsUsed}/{quizAttempts[quiz.id!].maxAttempts} tentativas
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <Target className="h-4 w-4" />
+                        <span>{quizAttempts[quiz.id!].attemptsUsed}/{quizAttempts[quiz.id!].maxAttempts} tentativas</span>
                       </div>
                     )}
                   </div>
                   
+                  {/* Botão de Ação */}
                   {quizAttempts[quiz.id!] && !quizAttempts[quiz.id!].canAttempt ? (
                     <Button
                       disabled
