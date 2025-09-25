@@ -1585,25 +1585,56 @@ export class SupabaseService {
           .single();
 
         if (!classError && classSession) {
+          debugLog.log('✅ Sessão encontrada em class_quiz_sessions:', classSession.id);
           return { data: classSession, error: null };
         } else {
           debugLog.log('❌ Não encontrada em class_quiz_sessions:', classError?.message);
+          debugLog.log('🔍 Detalhes do erro class:', {
+            code: classError?.code,
+            message: classError?.message,
+            details: classError?.details,
+            hint: classError?.hint
+          });
         }
       }
 
       // SEGUNDO: Tentar buscar em quiz_sessions (sessões individuais)
       debugLog.log('🔍 Buscando em quiz_sessions');
-      const { data: session, error } = await supabase
+      
+      // Primeiro, verificar se a sessão existe (sem filtro de student_id)
+      const { data: sessionExists, error: existsError } = await supabase
         .from('quiz_sessions')
-        .select('*')
+        .select('id, student_id')
         .eq('id', numericSessionId)
-        .eq('student_id', user.user.id)  // Só permite acesso às próprias sessões
         .single();
 
-      if (!error && session) {
-        return { data: session, error: null };
-      } else {
-        debugLog.log('❌ Não encontrada em quiz_sessions:', error?.message);
+      if (existsError) {
+        debugLog.log('❌ Sessão não existe em quiz_sessions:', existsError?.message);
+      } else if (sessionExists) {
+        debugLog.log('🔍 Sessão existe, verificando permissão:', {
+          sessionId: sessionExists.id,
+          sessionStudentId: sessionExists.student_id,
+          currentUserId: user.user.id
+        });
+        
+        // Verificar se o usuário tem permissão
+        if (sessionExists.student_id === user.user.id) {
+          // Buscar dados completos da sessão
+          const { data: session, error } = await supabase
+            .from('quiz_sessions')
+            .select('*')
+            .eq('id', numericSessionId)
+            .single();
+
+          if (!error && session) {
+            debugLog.log('✅ Sessão encontrada em quiz_sessions:', session.id);
+            return { data: session, error: null };
+          } else {
+            debugLog.log('❌ Erro ao buscar dados completos:', error?.message);
+          }
+        } else {
+          debugLog.log('❌ Usuário não tem permissão para acessar esta sessão');
+        }
       }
 
       // Se não encontrou em nenhuma tabela
