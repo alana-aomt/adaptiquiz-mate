@@ -135,7 +135,7 @@ export const Auth = ({ onAuthSuccess }: AuthProps) => {
             </TabsList>
             
             <TabsContent value="signin" className="space-y-4">
-              <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); handleSignIn(); }} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="signin-email">Email</Label>
                   <div className="relative">
@@ -180,18 +180,18 @@ export const Auth = ({ onAuthSuccess }: AuthProps) => {
                 </div>
                 
                 <Button
-                  onClick={handleSignIn}
+                  type="submit"
                   disabled={isLoading}
                   className="w-full bg-gradient-primary border-0 text-white shadow-elegant hover:scale-105 transition-all duration-300"
                   size="lg"
                 >
                   {isLoading ? "Entrando..." : "Entrar"}
                 </Button>
-              </div>
+              </form>
             </TabsContent>
             
             <TabsContent value="signup" className="space-y-4">
-              <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); handleSignUp(); }} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="signup-name">Nome Completo</Label>
                   <div className="relative">
@@ -252,14 +252,14 @@ export const Auth = ({ onAuthSuccess }: AuthProps) => {
                 </div>
                 
                 <Button
-                  onClick={handleSignUp}
+                  type="submit"
                   disabled={isLoading}
                   className="w-full bg-gradient-primary border-0 text-white shadow-elegant hover:scale-105 transition-all duration-300"
                   size="lg"
                 >
                   {isLoading ? "Criando conta..." : "Criar Conta"}
                 </Button>
-              </div>
+              </form>
             </TabsContent>
           </Tabs>
         </Card>

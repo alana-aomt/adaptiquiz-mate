@@ -153,6 +153,63 @@ export interface ClassQuizSession {
 // Serviços para gerenciar dados
 export class SupabaseService {
   
+  // Método para detectar erros de conectividade
+  static isNetworkError(error: any): boolean {
+    if (!error) return false;
+    
+    const errorMessage = error.message?.toLowerCase() || '';
+    const errorName = error.name?.toLowerCase() || '';
+    
+    return (
+      errorMessage.includes('failed to fetch') ||
+      errorMessage.includes('network error') ||
+      errorMessage.includes('connection') ||
+      errorMessage.includes('timeout') ||
+      errorMessage.includes('offline') ||
+      errorName.includes('network') ||
+      errorName.includes('timeout') ||
+      error.code === 'NETWORK_ERROR' ||
+      error.code === 'TIMEOUT' ||
+      error.code === 'CONNECTION_ERROR'
+    );
+  }
+
+  // Método para tratar erros de conectividade
+  static async handleNetworkError(error: any): Promise<boolean> {
+    if (this.isNetworkError(error)) {
+      console.warn('🌐 Erro de conectividade detectado:', error.message);
+      
+      // Verificar se está offline
+      if (!navigator.onLine) {
+        console.warn('📴 Usuário está offline');
+        return true; // Erro tratado
+      }
+      
+      // Tentar reconectar após um delay
+      setTimeout(async () => {
+        try {
+          // Testar conectividade com uma requisição simples
+          const response = await fetch(supabaseUrl + '/rest/v1/', {
+            method: 'HEAD',
+            headers: {
+              'apikey': supabaseKey
+            }
+          });
+          
+          if (response.ok) {
+            console.log('✅ Conectividade restaurada');
+          }
+        } catch (retryError) {
+          console.warn('⚠️ Ainda sem conectividade:', retryError);
+        }
+      }, 2000);
+      
+      return true; // Erro tratado
+    }
+    
+    return false; // Não é erro de rede
+  }
+
   // Método para tratar erros de autenticação
   static async handleAuthError(error: any): Promise<boolean> {
     if (error?.message?.includes('Invalid Refresh Token') || 
@@ -745,6 +802,16 @@ export class SupabaseService {
       const { data: { user }, error } = await supabase.auth.getUser();
       
       if (error) {
+        // Verificar se é erro de conectividade primeiro
+        const isNetworkError = this.isNetworkError(error);
+        if (isNetworkError) {
+          console.warn('🌐 Erro de conectividade ao obter usuário:', error.message);
+          const networkHandled = await this.handleNetworkError(error);
+          if (networkHandled) {
+            return null; // Erro de rede tratado
+          }
+        }
+        
         // Se é erro de sessão ausente, pode ser temporário - não logar como erro crítico
         if (error.message?.includes('Auth session missing')) {
           console.warn('⚠️ Sessão de autenticação ausente (pode ser temporário):', error.message);
@@ -764,6 +831,16 @@ export class SupabaseService {
       
       return user;
     } catch (error: any) {
+      // Verificar se é erro de conectividade primeiro
+      const isNetworkError = this.isNetworkError(error);
+      if (isNetworkError) {
+        console.warn('🌐 Erro de conectividade inesperado ao obter usuário:', error.message);
+        const networkHandled = await this.handleNetworkError(error);
+        if (networkHandled) {
+          return null; // Erro de rede tratado
+        }
+      }
+      
       // Se é erro de sessão ausente, pode ser temporário
       if (error.message?.includes('Auth session missing')) {
         console.warn('⚠️ Sessão de autenticação ausente (pode ser temporário):', error.message);

@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -260,6 +260,9 @@ export const MinhasTurmas = () => {
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Criar Nova Turma</DialogTitle>
+                <DialogDescription>
+                  Crie uma nova turma para organizar seus alunos e quizzes.
+                </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
                 <div>
@@ -395,6 +398,9 @@ export const MinhasTurmas = () => {
               <Users className="h-5 w-5" />
               Detalhes da Turma
             </DialogTitle>
+            <DialogDescription>
+              Visualize informações detalhadas sobre a turma, seus membros e atividades.
+            </DialogDescription>
           </DialogHeader>
           
           {selectedClass && (

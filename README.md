@@ -1,6 +1,6 @@
 # AdaptiQuiz Mate 🧠
 
-Sistema inteligente de quiz adaptativo que se ajusta ao conhecimento do usuário, proporcionando uma experiência de aprendizado personalizada e eficaz.
+Sistema inteligente de quiz adaptativo que se ajusta ao conhecimento do usuário, proporcionando uma experiência de aprendizado personalizada e eficaz. Desenvolvido com React, TypeScript e Supabase.
 
 ## 🚀 Funcionalidades
 
@@ -9,20 +9,42 @@ Sistema inteligente de quiz adaptativo que se ajusta ao conhecimento do usuário
 - **Feedback Detalhado**: Explicações completas para cada questão
 - **Histórico de Sessões**: Acompanhamento do progresso ao longo do tempo
 - **Interface Intuitiva**: Design moderno e responsivo
+- **Participação em Turmas**: Acesso via código de turma
+- **Relatórios de Progresso**: Visualização do desempenho individual
 
 ### Para Professores
-- **Gestão de Turmas**: Criação e gerenciamento de classes
-- **Banco de Questões**: Biblioteca personalizável de questões
-- **Analytics**: Relatórios detalhados de desempenho dos alunos
+- **Gestão de Turmas**: Criação e gerenciamento de classes com códigos únicos
+- **Banco de Questões**: Biblioteca personalizável de questões com IA
+- **Analytics Avançados**: Relatórios detalhados de desempenho dos alunos
 - **Controle de Acesso**: Gerenciamento de usuários e permissões
+- **Criação de Quizzes**: Configuração de quizzes personalizados
+- **Monitoramento em Tempo Real**: Acompanhamento de sessões ativas
 
 ## 🛠️ Tecnologias
 
-- **Frontend**: React 18 + TypeScript + Vite
-- **UI**: Tailwind CSS + Radix UI + Shadcn/ui
-- **Backend**: Supabase (PostgreSQL + Auth + Real-time)
-- **IA**: OpenAI GPT-4 para geração de questões
-- **Deploy**: Vercel
+### Frontend
+- **React 18** com TypeScript
+- **Vite** para build e desenvolvimento
+- **Tailwind CSS** para estilização
+- **Radix UI + Shadcn/ui** para componentes
+- **React Router** para navegação
+- **React Hook Form** para formulários
+
+### Backend & Infraestrutura
+- **Supabase** (PostgreSQL + Auth + Real-time)
+- **Row Level Security (RLS)** para segurança
+- **Supabase Auth** para autenticação
+- **Supabase Storage** para arquivos
+
+### IA & Integrações
+- **OpenAI GPT-4** para geração de questões
+- **Groq** como alternativa de IA
+- **Sistema de fallback** entre provedores
+
+### Deploy & DevOps
+- **Vercel** para deploy automático
+- **GitHub Actions** para CI/CD
+- **Environment Variables** para configuração
 
 ## 🚀 Deploy na Vercel
 
@@ -89,21 +111,70 @@ cp .env.example .env
 npm run dev
 ```
 
-## 📊 Estrutura do Banco
+## 📊 Estrutura do Banco de Dados
 
+### Tabelas Principais
 - **quiz_sessions**: Sessões de quiz dos alunos
 - **class_quiz_sessions**: Sessões de turmas
-- **question_bank**: Banco de questões
+- **question_bank**: Banco de questões com IA
 - **user_profiles**: Perfis de usuários
 - **classes**: Turmas e códigos de acesso
+- **class_members**: Relacionamento turma-aluno
+- **pre_configured_quizzes**: Quizzes pré-configurados
+
+### Segurança
+- **Row Level Security (RLS)** ativado em todas as tabelas
+- **Políticas de acesso** baseadas em roles (teacher/student)
+- **Autenticação JWT** com refresh automático
+
+## 🔧 Configuração Local
+
+### Pré-requisitos
+- Node.js 18+
+- npm ou yarn
+- Conta no Supabase
+- Chave API da OpenAI
+
+### Instalação
+```bash
+# Clone o repositório
+git clone https://github.com/SEU_USUARIO/adaptiquiz-mate.git
+cd adaptiquiz-mate
+
+# Instale as dependências
+npm install
+
+# Configure as variáveis de ambiente
+cp .env.example .env
+# Edite o arquivo .env com suas credenciais
+```
+
+### Variáveis de Ambiente
+```env
+VITE_SUPABASE_URL=sua_url_do_supabase
+VITE_SUPABASE_ANON_KEY=sua_chave_anonima_do_supabase
+VITE_OPENAI_API_KEY=sua_chave_da_openai
+VITE_GROQ_API_KEY=sua_chave_do_groq
+```
+
+### Executar em Desenvolvimento
+```bash
+npm run dev
+```
 
 ## 🎯 Roadmap
 
-- [ ] Sistema de conquistas
-- [ ] Relatórios avançados
-- [ ] Integração com LMS
-- [ ] App mobile
+### Próximas Funcionalidades
+- [ ] Sistema de conquistas e badges
+- [ ] Relatórios avançados com gráficos
+- [ ] Integração com LMS (Moodle, Canvas)
+- [ ] App mobile (React Native)
 - [ ] Gamificação avançada
+- [ ] Chat em tempo real
+- [ ] Sistema de notificações push
+- [ ] Exportação de relatórios (PDF/Excel)
+- [ ] Integração com calendário
+- [ ] Sistema de agendamento de quizzes
 
 ## 📄 Licença
 

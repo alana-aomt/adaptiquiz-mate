@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { LogoutButton } from "@/components/LogoutButton";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { ConnectivityBanner } from "@/components/ConnectivityBanner";
 import { SupabaseService } from "@/services/supabase";
 import {
   Users,
@@ -87,6 +88,9 @@ export const Layout = ({ user, onLogout }: LayoutProps) => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
+      {/* Connectivity Banner */}
+      <ConnectivityBanner />
+      
       {/* Mobile overlay */}
       {isSidebarOpen && (
         <div
